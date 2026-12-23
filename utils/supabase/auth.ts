@@ -1,4 +1,4 @@
-import type { User } from "@supabase/supabase-js";
+import { isAuthSessionMissingError, type User } from "@supabase/supabase-js";
 import type { createClient } from "@/utils/supabase/client";
 import type { ProfileRecord, ProfileRole } from "@/utils/supabase/config";
 
@@ -21,7 +21,7 @@ export function getSafeUser(supabase: BrowserSupabaseClient) {
     .getUser()
     .then(({ data, error }) => ({
       user: data.user,
-      error: error ? new Error(error.message) : null,
+      error: error && !isAuthSessionMissingError(error) ? new Error(error.message) : null,
     }))
     .catch((error: unknown) => ({
       user: null,
