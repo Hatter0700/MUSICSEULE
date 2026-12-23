@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SiteSearch } from "@/components/site-search";
+import { ViewerProvider } from "@/components/viewer-provider";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource/barlow-condensed/latin-800-italic.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "MUSICSEULE",
-  description: "MUSICSEULE is a minimalist music marketplace for discovery, publishing, and listening.",
+  description: "为中国独立音乐，打开新的发现现场。",
 };
 
 export default function RootLayout({
@@ -15,11 +18,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">
-        <Suspense fallback={null}>
-          <SiteSearch />
-        </Suspense>
-        <div className="relative z-10 flex-1">{children}</div>
+      <body className="musicseule min-h-full flex flex-col">
+        <ViewerProvider>
+          <Suspense fallback={<div className="header-placeholder" />}>
+            <SiteSearch />
+          </Suspense>
+          <div className="relative z-10 flex-1">{children}</div>
+        </ViewerProvider>
       </body>
     </html>
   );

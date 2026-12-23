@@ -1,0 +1,253 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgb(16 19 20 / 94%);
+  backdrop-filter: var(--surface-blur);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  min-height: calc(var(--header-height) - 1px);
+  max-width: var(--container-wide);
+  margin: auto;
+  padding: 0 var(--page-gutter);
+}
+
+.brand {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 14px;
+  color: var(--text-main);
+  font: italic 800 36px/1 "Barlow Condensed", "Arial Narrow", sans-serif;
+  text-decoration: none;
+  min-height: 44px;
+}
+
+.brand:hover { color: var(--accent-strong); }
+
+.header svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  stroke-width: 1.8;
+}
+
+.search {
+  position: relative;
+  flex: 1 1 520px;
+  min-width: 0;
+  max-width: 560px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  transition: border-color 160ms, box-shadow 180ms;
+}
+
+.field:hover { border-color: #67716e; }
+
+.field:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
+}
+
+.field input, .header .field input:focus-visible {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  outline: none;
+  color: var(--text-main);
+  font-size: 15px;
+}
+
+.field input::placeholder { color: var(--text-muted); }
+
+.icon, .mobileSearch, .avatar, .loading {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 42px;
+  width: 44px;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+}
+
+.icon:hover, .icon[aria-expanded="true"], .mobileSearch:hover {
+  background: var(--bg-glass);
+  color: var(--text-main);
+}
+
+.bar button[data-active="true"] { color: var(--accent); }
+.header button[data-active="true"]::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.account, .actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bar > .account, .bar > .login { flex: none; }
+
+.account > a, .bar .login, .actions button {
+  width: auto;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.bar .login { gap: 0; white-space: pre; }
+
+.avatar, .loading {
+  border-radius: 50%;
+  height: 44px;
+  overflow: hidden;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  font-weight: 650;
+  border: 1px solid var(--border-medium);
+}
+
+.avatar span {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+.avatar:hover, .avatar[aria-expanded="true"] { border-color: var(--accent); }
+
+.filter, .menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 12px);
+  width: min(360px, 100%);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  background: var(--bg-soft);
+  padding: 16px;
+  font-size: 14px;
+  animation: appear 180ms ease-out;
+}
+
+.filter label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.filter input { padding-left: 12px; }
+.actions { justify-content: flex-end; margin-top: 16px; }
+
+.menu {
+  padding: 8px;
+  width: 224px;
+  max-height: calc(100dvh - var(--header-height) - 12px);
+  overflow: auto;
+}
+
+.menu strong, .menu small {
+  display: block;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.menu small {
+  padding-top: 0;
+  padding-bottom: 12px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-soft);
+  margin-bottom: 6px;
+}
+
+.menuLink, .mobileLink {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  width: 100%;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+}
+
+.menuLink:hover, .mobileLink:hover {
+  color: var(--accent);
+  background: var(--bg-glass);
+}
+
+.mobileSearch, .mobileLink { display: none; }
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+@media (max-width: 940px) {
+  .bar { gap: 16px; }
+  .brand { font-size: 30px; gap: 10px; }
+  .account > a { display: none; }
+  .mobileLink { display: flex; }
+}
+
+@media (max-width: 720px) {
+  .bar { gap: 10px; }
+  .brand { font-size: 28px; gap: 9px; min-width: 0; overflow: hidden; }
+  .bar .login { padding-inline: 12px; }
+  .bar .login span { display: none; }
+  .mobileSearch {
+    display: grid;
+    height: 44px;
+    margin-left: auto;
+    background: var(--bg-soft);
+    color: var(--text-main);
+    border: 1px solid var(--border-medium);
+  }
+  .search {
+    display: none;
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    max-width: none;
+    padding: 12px var(--page-gutter);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border-soft);
+    box-shadow: var(--shadow-card);
+    max-height: calc(100dvh - var(--header-height));
+    overflow-y: auto;
+  }
+  .search[data-open="true"] { display: block; }
+  .field input { font-size: 16px; }
+  .filter {
+    position: static;
+    width: 100%;
+    padding: 12px 0 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .bar { gap: 6px; }
+  .brand { font-size: 22px; gap: 7px; }
+}

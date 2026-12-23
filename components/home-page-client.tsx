@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CoverPlaceholder } from "@/components/cover-placeholder";
 import { StatusTag } from "@/components/status-tag";
 import { TrackCard } from "@/components/track-card";
-import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
+import { ArrowDown, Upload } from "lucide-react";
+import { useViewer } from "@/components/viewer-provider";
 import { createClient } from "@/utils/supabase/client";
 import type {
   TrackPlayStatsRecord,
@@ -15,12 +16,6 @@ import type {
   TrackRecommendationScoreRecord,
   TrackRecord,
 } from "@/utils/supabase/config";
-
-type Viewer = {
-  id: string;
-  email: string;
-  role: "listener" | "artist";
-} | null;
 
 type TrackWithRecommendation = TrackRecord & {
   ratingAverage: number | null;
@@ -39,7 +34,6 @@ type TrackWithRecommendation = TrackRecord & {
 };
 
 type HomePageClientProps = {
-  initialIsAdmin: boolean;
   initialArtistId: string;
   initialKeyword: string;
 };
@@ -49,19 +43,19 @@ const engineModes = [
     label: "Quality Bias",
     shortLabel: "Q",
     description: "评分质量优先",
-    color: "#b7ff4a",
+    color: "#91d6c1",
   },
   {
     label: "Exploration",
     shortLabel: "X",
     description: "提高长尾探索",
-    color: "#52e3ff",
+    color: "#adcedb",
   },
   {
     label: "Fresh Signal",
     shortLabel: "F",
     description: "新作品冷启动",
-    color: "#ff5db1",
+    color: "#e5bd79",
   },
 ];
 
@@ -83,6 +77,7 @@ function DiscoveryEngine() {
     }
 
     let animationFrame = 0;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let width = 0;
     let height = 0;
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
@@ -98,7 +93,7 @@ function DiscoveryEngine() {
 
     const render = (time: number) => {
       context.clearRect(0, 0, width, height);
-      context.fillStyle = "#06090b";
+      context.fillStyle = "#101314";
       context.fillRect(0, 0, width, height);
 
       const gradient = context.createRadialGradient(
@@ -110,7 +105,7 @@ function DiscoveryEngine() {
         width * 0.78
       );
       gradient.addColorStop(0, `${mode.color}33`);
-      gradient.addColorStop(0.48, "rgba(82, 227, 255, 0.08)");
+      gradient.addColorStop(0.48, "rgba(145, 214, 193, 0.08)");
       gradient.addColorStop(1, "rgba(6, 9, 11, 0)");
       context.fillStyle = gradient;
       context.fillRect(0, 0, width, height);
@@ -157,15 +152,21 @@ function DiscoveryEngine() {
         context.fill();
       }
 
-      animationFrame = requestAnimationFrame(render);
+      if (!motion.matches) animationFrame = requestAnimationFrame(render);
     };
 
-    resize();
-    animationFrame = requestAnimationFrame(render);
-    window.addEventListener("resize", resize);
+    const redraw = () => {
+      cancelAnimationFrame(animationFrame);
+      resize();
+      render(performance.now());
+    };
+    redraw();
+    motion.addEventListener("change", redraw);
+    window.addEventListener("resize", redraw);
 
     return () => {
-      window.removeEventListener("resize", resize);
+      motion.removeEventListener("change", redraw);
+      window.removeEventListener("resize", redraw);
       cancelAnimationFrame(animationFrame);
     };
   }, [mode.color, modeIndex]);
@@ -198,10 +199,10 @@ function DiscoveryEngine() {
           overflow: hidden;
           display: block;
           width: 100%;
-          min-height: 280px;
+          min-height: 232px;
           border: 1px solid rgba(255, 255, 255, 0.12);
-          border-radius: 16px;
-          background: #06090b;
+          border-radius: var(--radius-md);
+          background: #101314;
           color: #f8fff8;
           cursor: pointer;
           text-align: left;
@@ -227,11 +228,7 @@ function DiscoveryEngine() {
 
         .engine-grid {
           z-index: 1;
-          background-image:
-            linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-          background-size: 28px 28px;
-          mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9), transparent 80%);
+          background: linear-gradient(45deg, var(--bg) 5%, transparent 55%);
           pointer-events: none;
         }
 
@@ -248,12 +245,12 @@ function DiscoveryEngine() {
           color: rgba(248, 255, 248, 0.58);
           font-size: 11px;
           font-weight: 800;
-          letter-spacing: 0.18em;
+          letter-spacing: 0;
         }
 
         .engine-content strong {
           font-size: 28px;
-          letter-spacing: -0.04em;
+          letter-spacing: 0;
           line-height: 1;
         }
 
@@ -272,7 +269,7 @@ function DiscoveryEngine() {
           justify-content: center;
           width: 44px;
           height: 44px;
-          border-radius: 999px;
+          border-radius: var(--radius-sm);
           color: #06100b;
           background: ${mode.color};
           font-family: var(--font-mono);
@@ -291,42 +288,17 @@ function DiscoveryEngine() {
 }
 
 export function HomePageClient({
-  initialIsAdmin,
   initialArtistId,
   initialKeyword,
 }: HomePageClientProps) {
   const [supabase] = useState(() => createClient());
   const recordedImpressionIds = useRef<Set<number>>(new Set());
-  const [viewer, setViewer] = useState<Viewer>(null);
-  const [loadingViewer, setLoadingViewer] = useState(true);
+  const viewer = useViewer();
+  const loadingViewer = viewer === undefined;
   const [tracks, setTracks] = useState<TrackWithRecommendation[]>([]);
   const [loadingTracks, setLoadingTracks] = useState(true);
   const [trackMessage, setTrackMessage] = useState("");
   const [selectedFeaturedId, setSelectedFeaturedId] = useState<number | null>(null);
-  const isAdminViewer = Boolean(viewer && initialIsAdmin);
-
-  useEffect(() => {
-    const loadViewer = async () => {
-      const { user } = await getSafeUser(supabase);
-
-      if (!user) {
-        setViewer(null);
-        setLoadingViewer(false);
-        return;
-      }
-
-      const { role } = await getViewerRole(supabase, user);
-
-      setViewer({
-        id: user.id,
-        email: user.email ?? "",
-        role,
-      });
-      setLoadingViewer(false);
-    };
-
-    void loadViewer();
-  }, [supabase]);
 
   useEffect(() => {
     const loadTracks = async () => {
@@ -442,11 +414,6 @@ export function HomePageClient({
     void loadTracks();
   }, [supabase]);
 
-  const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    setViewer(null);
-  };
-
   const keyword = initialKeyword.trim().toLowerCase();
   const artistId = initialArtistId.trim().toLowerCase();
   const hasActiveFilters = Boolean(initialKeyword || initialArtistId);
@@ -543,7 +510,7 @@ export function HomePageClient({
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if (reducedMotion) {
+    if (reducedMotion || !("IntersectionObserver" in window)) {
       elements.forEach((element) => {
         element.dataset.revealVisible = "true";
       });
@@ -564,7 +531,7 @@ export function HomePageClient({
       },
       {
         rootMargin: "0px 0px -8% 0px",
-        threshold: 0.16,
+        threshold: 0,
       }
     );
 
@@ -581,61 +548,9 @@ export function HomePageClient({
   return (
     <>
       <main className="home-shell">
-        <div className="ambient ambient-left" />
-        <div className="ambient ambient-right" />
-
-        <header className="topbar page-container page-container-wide" data-reveal>
-          <div className="brand-block">
-            <Link href="/" className="brand-link">
-              MUSICSEULE
-            </Link>
-            <p className="brand-subtitle">独立作品发布、发现与聆听都在同一条简洁链路里完成。</p>
-          </div>
-
-          <nav className="topnav">
-            <Link href="/" className="nav-chip">
-              首页
-            </Link>
-
-            {loadingViewer ? (
-              <span className="nav-muted">正在检查登录状态...</span>
-            ) : viewer ? (
-              <>
-                {viewer.role === "artist" && (
-                  <>
-                    <Link href="/upload" className="nav-chip nav-chip-primary">
-                      上传音乐
-                    </Link>
-                    <Link href="/my-tracks" className="nav-chip">
-                      我的作品
-                    </Link>
-                    {isAdminViewer && (
-                      <Link href="/admin" className="nav-chip nav-chip-admin">
-                        后台入口
-                      </Link>
-                    )}
-                  </>
-                )}
-                <Link href="/playlists" className="nav-chip">
-                  我的歌单
-                </Link>
-                <span className="role-chip">{viewer.role === "artist" ? "音乐人模式" : "普通用户"}</span>
-                <button type="button" onClick={handleSignOut} className="nav-button">
-                  退出登录
-                </button>
-              </>
-            ) : (
-              <Link href="/login" className="nav-chip nav-chip-primary">
-                登录 / 注册
-              </Link>
-            )}
-          </nav>
-        </header>
-
         <section className="hero-grid page-container page-container-wide" data-reveal>
           <div className="hero-copy" data-reveal>
             <div className="hero-copy-content">
-              <span className="hero-kicker eyebrow-text">MUSICSEULE PLATFORM</span>
               <h1 className="hero-title">
                 <span>为中国独立音乐，</span>
                 <em>打开新的发现现场。</em>
@@ -645,23 +560,15 @@ export function HomePageClient({
               </p>
 
               <div className="hero-actions">
-                <Link href={viewer?.role === "artist" ? "/upload" : "/login"} className="hero-primary btn btn-primary">
-                  {viewer?.role === "artist" ? "Upload Music" : "Join MUSICSEULE"}
+                <Link href="#tracks" className="btn btn-primary">
+                  探索作品 <ArrowDown size={18} />
                 </Link>
-                <Link href="#tracks" className="hero-secondary btn btn-secondary">
-                  Explore Tracks
+                <Link href={viewer?.role === "artist" ? "/upload" : "/login"} className="btn btn-ghost">
+                  {viewer?.role === "artist" ? <><Upload size={18} />上传音乐</> : "加入 MUSICSEULE"}
                 </Link>
-                {isAdminViewer && (
-                  <Link href="/admin" className="hero-admin btn btn-ghost">
-                    Admin Console
-                  </Link>
+                {viewer?.isAdmin && (
+                  <Link href="/admin" className="btn btn-ghost">后台入口</Link>
                 )}
-              </div>
-
-              <div className="hero-proof" aria-label="平台能力">
-                <span>Quality-first ranking</span>
-                <span>Creator publishing</span>
-                <span>Listener feedback</span>
               </div>
             </div>
 
@@ -700,7 +607,7 @@ export function HomePageClient({
                     <span>{initialKeyword ? `歌曲名：${initialKeyword}` : "歌曲名：全部"}</span>
                     <span>{initialArtistId ? `音乐人 ID：${initialArtistId}` : "音乐人 ID：全部"}</span>
                   </div>
-                  <Link href="/" className="filter-reset-link">
+                  <Link href="/" className="filter-reset-link btn btn-secondary">
                     清除筛选
                   </Link>
                 </>
@@ -783,7 +690,7 @@ export function HomePageClient({
                       </span>
                       <span className="preview-meta">Featured Track</span>
                     </div>
-                    <Link href={`/tracks/${featuredTrack.id}`} className="featured-link">
+                    <Link href={`/tracks/${featuredTrack.id}`} className="btn btn-secondary">
                       查看详情
                     </Link>
                   </div>
@@ -813,7 +720,6 @@ export function HomePageClient({
 
         <section className="status-banner">
           <div>
-            <p className="section-label">NOW PLAYING</p>
             <h2 className="section-title">平台状态</h2>
           </div>
 
@@ -824,7 +730,7 @@ export function HomePageClient({
               你已登录为
               <strong>{viewer.role === "artist" ? " 音乐人" : " 普通用户"}</strong>
               ，现在可以继续浏览平台内容
-              {viewer.role === "artist" ? "，也可以直接上传或进入后台。" : "。"}
+              {viewer.role === "artist" ? "，也可以直接上传作品。" : "。"}
             </p>
           ) : (
             <p className="status-copy">你当前还没有登录，可以先浏览歌曲，也可以登录后上传、评分或进入后台。</p>
@@ -869,10 +775,10 @@ export function HomePageClient({
             </div>
             {viewer?.role === "artist" && (
               <div className="artist-actions">
-                <Link href="/my-tracks" className="nav-chip">
+                <Link href="/my-tracks" className="btn btn-secondary">
                   我的作品
                 </Link>
-                <Link href="/upload" className="nav-chip nav-chip-primary">
+                <Link href="/upload" className="btn btn-primary">
                   去上传新作品
                 </Link>
               </div>
@@ -953,10 +859,10 @@ export function HomePageClient({
           </div>
           <div className="final-actions">
             <Link href="#tracks" className="btn btn-secondary">
-              Explore Tracks
+              探索作品
             </Link>
             <Link href={viewer?.role === "artist" ? "/upload" : "/login"} className="btn btn-primary">
-              {viewer?.role === "artist" ? "Upload Music" : "Start Publishing"}
+              {viewer?.role === "artist" ? "上传音乐" : "开始发布"}
             </Link>
           </div>
         </section>
@@ -974,10 +880,10 @@ export function HomePageClient({
 
         [data-reveal] {
           opacity: 0;
-          transform: translateY(18px);
+          transform: translateY(8px);
           transition:
-            opacity 420ms ease,
-            transform 420ms ease;
+            opacity 320ms ease,
+            transform 320ms ease;
           transition-delay: var(--reveal-delay, 0ms);
           will-change: opacity, transform;
         }
@@ -987,182 +893,10 @@ export function HomePageClient({
           transform: translateY(0);
         }
 
-        .ambient {
-          position: absolute;
-          border-radius: 999px;
-          filter: blur(120px);
-          opacity: 0.16;
-          pointer-events: none;
-          animation: drift 14s ease-in-out infinite;
-        }
-
-        .ambient-left {
-          top: 120px;
-          left: 8%;
-          width: 420px;
-          height: 180px;
-          background: rgba(82, 227, 255, 0.16);
-        }
-
-        .ambient-right {
-          right: 6%;
-          top: 520px;
-          width: 360px;
-          height: 180px;
-          background: rgba(183, 255, 74, 0.1);
-          animation-delay: -4s;
-        }
-
-        .topbar,
-        .hero-grid,
-        .status-banner,
-        .track-card,
-        .rail-card {
-          position: relative;
-          z-index: 1;
-        }
-
-        .topbar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 20px;
-          flex-wrap: wrap;
-          max-width: 1360px;
-          margin: 8px auto 0;
-          padding: 12px 0;
-          border: none;
-          border-radius: 0;
-          background: transparent;
-          box-shadow: none;
-          backdrop-filter: none;
-        }
-
-        .topbar::before {
-          content: "";
-          position: absolute;
-          inset: -18px -24px auto;
-          height: 220px;
-          z-index: -1;
-          background:
-            radial-gradient(circle at 16% 10%, rgba(82, 227, 255, 0.22), transparent 26%),
-            linear-gradient(180deg, #050608 0%, rgba(5, 6, 8, 0) 100%);
-          pointer-events: none;
-        }
-
-        .brand-link {
-          color: #f6fff7;
-          font-size: clamp(24px, 4vw, 34px);
-          font-weight: 850;
-          letter-spacing: -0.04em;
-          text-decoration: none;
-        }
-
-        .brand-block {
-          min-width: 0;
-        }
-
-        .brand-subtitle {
-          max-width: 440px;
-          margin: 6px 0 0;
-          color: rgba(246, 255, 247, 0.54);
-          line-height: 1.6;
-          font-size: 14px;
-        }
-
-        .topnav,
         .artist-actions {
           display: flex;
-          align-items: center;
           gap: 10px;
           flex-wrap: wrap;
-        }
-
-        .topnav {
-          justify-content: flex-end;
-        }
-
-        .nav-chip,
-        .nav-button,
-        .hero-primary,
-        .hero-secondary,
-        .hero-admin,
-        .featured-link,
-        .track-link,
-        .empty-reset-link {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          min-height: 46px;
-          padding: 0 16px;
-          border-radius: 12px;
-          text-decoration: none;
-        }
-
-        .nav-chip,
-        .hero-secondary,
-        .empty-reset-link {
-          border: 1px solid rgba(28, 28, 28, 0.1);
-          border-color: rgba(255, 255, 255, 0.12);
-          background: rgba(255, 255, 255, 0.06);
-          color: rgba(246, 255, 247, 0.82);
-        }
-
-        .nav-chip-primary,
-        .nav-chip-admin,
-        .nav-button,
-        .hero-primary,
-        .hero-admin,
-        .featured-link,
-        .track-link {
-          border: none;
-          color: #06100b;
-          line-height: 1.9;
-        }
-
-        .nav-chip-primary,
-        .nav-button,
-        .hero-primary,
-        .featured-link,
-        .track-link {
-          background: #b7ff4a;
-          box-shadow: 0 16px 34px rgba(183, 255, 74, 0.18);
-        }
-
-        .nav-chip-admin,
-        .hero-admin {
-          color: #f8fff8;
-          background: rgba(82, 227, 255, 0.16);
-          box-shadow: 0 16px 30px rgba(11, 95, 106, 0.18);
-        }
-
-        .artist-link {
-          color: inherit;
-          text-decoration: none;
-          transition: color 180ms ease, transform 180ms ease;
-        }
-
-        .artist-link:hover {
-          color: #7d3d2c;
-        }
-
-        .nav-button {
-          cursor: pointer;
-        }
-
-        .nav-muted {
-          color: #6d655d;
-        }
-
-        .role-chip {
-          display: inline-flex;
-          align-items: center;
-          min-height: 42px;
-          padding: 0 16px;
-          border-radius: 12px;
-          background: rgba(183, 255, 74, 0.14);
-          color: #d9ff9a;
-          font-weight: 600;
         }
 
         .hero-grid {
@@ -1170,35 +904,20 @@ export function HomePageClient({
           grid-template-columns: minmax(0, 1.05fr) minmax(390px, 0.95fr);
           gap: clamp(22px, 3vw, 34px);
           max-width: var(--container-wide);
-          margin: 18px auto 0;
-          padding: clamp(22px, 3vw, 34px);
-          border: 1px solid var(--border-soft);
-          border-radius: var(--radius-2xl);
-          background:
-            radial-gradient(circle at 16% 18%, rgba(101, 220, 233, 0.14), transparent 34%),
-            radial-gradient(circle at 78% 10%, rgba(184, 244, 106, 0.095), transparent 26%),
-            linear-gradient(135deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02)),
-            linear-gradient(135deg, #07090b 0%, #0c1215 56%, #111614 100%);
-          box-shadow: 0 44px 120px rgba(5, 6, 8, 0.32);
-        }
-
-        .status-banner,
-        .track-card,
-        .rail-card {
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          background: rgba(255, 255, 255, 0.065);
-          box-shadow: 0 22px 60px rgba(0, 0, 0, 0.22);
-          backdrop-filter: blur(18px);
+          margin: 0 auto;
+          padding: 24px 0;
         }
 
         .hero-copy {
           display: grid;
+          min-width: 0;
           gap: 20px;
           align-content: start;
         }
 
         .hero-copy-content {
-          padding: clamp(12px, 2vw, 20px) 8px 4px;
+          container-type: inline-size;
+          padding: 16px 0 4px;
           border: none;
           border-radius: 0;
           background: transparent;
@@ -1206,29 +925,30 @@ export function HomePageClient({
           backdrop-filter: none;
         }
 
-        .hero-kicker,
         .section-label,
         .rail-tag {
           margin: 0 0 10px;
-          color: #b7ff4a;
+          color: #91d6c1;
           font-size: 12px;
           font-weight: 700;
-          letter-spacing: 0.18em;
+          letter-spacing: 0;
           text-transform: uppercase;
         }
 
         .hero-title {
-          margin: 0;
-          max-width: 920px;
-          color: #f6fff7;
-          font-size: clamp(44px, 6.2vw, 86px);
-          line-height: 0.98;
+          margin: 12px 0 0;
+          color: var(--text-main);
+          font-family: "PingFang SC", "Microsoft YaHei", var(--font-system-sans);
+          font-size: min(3.75rem, 10cqi);
+          font-weight: 650;
+          line-height: 1.22;
           letter-spacing: 0;
         }
 
         .hero-title span,
         .hero-title em {
           display: block;
+          white-space: nowrap;
         }
 
         .hero-title em {
@@ -1240,7 +960,7 @@ export function HomePageClient({
           margin: 22px 0 0;
           max-width: 720px;
           color: rgba(246, 255, 247, 0.68);
-          font-size: clamp(16px, 1.6vw, 19px);
+          font-size: 16px;
           line-height: 1.82;
         }
 
@@ -1252,26 +972,6 @@ export function HomePageClient({
           align-items: stretch;
         }
 
-        .hero-proof {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 10px;
-          margin-top: 20px;
-        }
-
-        .hero-proof span {
-          display: inline-flex;
-          align-items: center;
-          min-height: 34px;
-          padding: 0 12px;
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          border-radius: 999px;
-          color: rgba(246, 255, 247, 0.58);
-          background: rgba(255, 255, 255, 0.045);
-          font-size: 12px;
-          font-weight: 750;
-        }
-
         .stats-row {
           display: grid;
           grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1280,19 +980,17 @@ export function HomePageClient({
         }
 
         .stat-card {
-          padding: 16px;
-          border-radius: var(--radius-lg);
-          background:
-            linear-gradient(135deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.032)),
-            rgba(255, 255, 255, 0.045);
-          border: 1px solid var(--border-soft);
-          backdrop-filter: blur(18px);
+          padding: 14px 0;
+          background: transparent;
+          border: none;
+          border-top: 1px solid var(--border-soft);
+          border-radius: 0;
         }
 
         .stat-value {
           display: block;
-          color: #f6fff7;
-          font-size: clamp(26px, 4vw, 38px);
+          color: var(--text-main);
+          font-size: 28px;
           font-weight: 850;
           line-height: 1;
         }
@@ -1306,26 +1004,15 @@ export function HomePageClient({
 
         .hero-rail {
           display: grid;
-          gap: 14px;
+          align-content: start;
+          min-width: 0;
+          gap: 16px;
         }
 
         .rail-card {
+          min-width: 0;
           padding: 20px;
-          border-radius: var(--radius-lg);
-          border-color: var(--border-soft);
-          background:
-            linear-gradient(135deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.032)),
-            rgba(255, 255, 255, 0.05);
-          color: #f6fff7;
-          box-shadow: var(--shadow-soft);
-        }
-
-        .algorithm-card {
-          overflow: hidden;
-          background:
-            linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04)),
-            radial-gradient(circle at 88% 18%, rgba(82, 227, 255, 0.18), transparent 30%);
-          border-color: rgba(255, 255, 255, 0.1);
+          overflow-wrap: anywhere;
         }
 
         .rail-head {
@@ -1336,24 +1023,18 @@ export function HomePageClient({
         }
 
         .rail-dot {
-          width: 10px;
-          height: 10px;
-          border-radius: 999px;
-          background: #20adb5;
-          box-shadow: 0 0 0 8px rgba(32, 173, 181, 0.1);
-        }
-
-        .rail-dot-soft {
-          background: #20adb5;
-          box-shadow: 0 0 0 8px rgba(32, 173, 181, 0.12);
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: var(--accent);
         }
 
         .rail-title {
           margin: 18px 0 0;
-          color: #f6fff7;
+          color: var(--text-main);
           font-size: 23px;
           line-height: 1.16;
-          letter-spacing: -0.03em;
+          letter-spacing: 0;
         }
 
         .rail-copy {
@@ -1369,7 +1050,7 @@ export function HomePageClient({
           gap: 8px;
           margin-top: 16px;
           padding: 16px;
-          border-radius: 14px;
+          border-radius: var(--radius-md);
           background: rgba(255, 255, 255, 0.06);
           color: #fff8f1;
           box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -1389,9 +1070,9 @@ export function HomePageClient({
           justify-content: center;
           width: 38px;
           height: 38px;
-          border-radius: 999px;
-          background: rgba(183, 255, 74, 0.16);
-          color: #b7ff4a;
+          border-radius: var(--radius-sm);
+          background: rgba(145, 214, 193, 0.16);
+          color: #91d6c1;
           font-size: 22px;
           font-weight: 800;
         }
@@ -1403,7 +1084,7 @@ export function HomePageClient({
 
         .formula-term {
           padding: 8px 10px;
-          border-radius: 999px;
+          border-radius: var(--radius-sm);
           background: rgba(255, 255, 255, 0.08);
           color: #fff8f1;
           font-size: 13px;
@@ -1424,7 +1105,7 @@ export function HomePageClient({
           align-items: center;
           min-height: 34px;
           padding: 0 12px;
-          border-radius: 999px;
+          border-radius: var(--radius-sm);
           border: 1px solid rgba(28, 28, 28, 0.08);
           background: rgba(255, 255, 255, 0.08);
           color: rgba(248, 255, 248, 0.74);
@@ -1432,51 +1113,23 @@ export function HomePageClient({
           font-weight: 600;
         }
 
-        .filter-card-active {
-          background:
-            linear-gradient(135deg, rgba(250, 252, 248, 0.14), rgba(235, 244, 242, 0.08)),
-            radial-gradient(circle at 88% 18%, rgba(82, 227, 255, 0.18), transparent 28%);
-          color: #f6fff7;
-          border-color: rgba(255, 255, 255, 0.12);
-        }
-
-        .filter-card-active .rail-copy {
-          color: rgba(246, 255, 247, 0.7);
-        }
-
-        .filter-card-active .filter-chip-list span {
-          background: rgba(255, 255, 255, 0.08);
-          color: rgba(246, 255, 247, 0.74);
-        }
-
         .filter-reset-link {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          min-height: 42px;
           margin-top: 16px;
-          padding: 0 16px;
-          border-radius: 12px;
-          color: #fff8f1;
-          background: #06100b;
-          text-decoration: none;
-        }
-
-        .featured-card {
-          background: rgba(255, 255, 255, 0.06);
         }
 
         .featured-spotlight {
           display: grid;
+          grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+          align-items: start;
           gap: 16px;
           margin-top: 16px;
         }
 
         .featured-cover {
           overflow: hidden;
-          border-radius: 14px;
+          border-radius: var(--radius-sm);
           aspect-ratio: 1 / 1;
-          background: #06090b;
+          background: #101314;
         }
 
         .featured-cover-image {
@@ -1501,13 +1154,13 @@ export function HomePageClient({
         .featured-body h2,
         .track-title {
           margin: 0;
-          color: #f6fff7;
+          color: var(--text-main);
           font-size: 28px;
           line-height: 1.04;
         }
 
         .featured-body h2 {
-          color: #f6fff7;
+          color: var(--text-main);
         }
 
         .track-title {
@@ -1537,7 +1190,7 @@ export function HomePageClient({
           min-height: 54px;
           padding: 8px 12px;
           border: 1px solid rgba(255, 255, 255, 0.1);
-          border-radius: 16px;
+          border-radius: var(--radius-md);
           background: rgba(255, 255, 255, 0.055);
         }
 
@@ -1547,7 +1200,7 @@ export function HomePageClient({
           justify-content: center;
           width: 38px;
           height: 38px;
-          border-radius: 999px;
+          border-radius: var(--radius-sm);
           color: #06100b;
           background: linear-gradient(135deg, var(--accent-strong), var(--accent));
           font-size: 13px;
@@ -1566,14 +1219,14 @@ export function HomePageClient({
           width: 100%;
           max-width: 34px;
           height: 18px;
-          border-radius: 999px;
+          border-radius: var(--radius-sm);
           background: rgba(101, 220, 233, 0.24);
         }
 
         .preview-wave i:nth-child(2),
         .preview-wave i:nth-child(4) {
           height: 28px;
-          background: rgba(184, 244, 106, 0.24);
+          background: rgba(145, 214, 193, 0.24);
         }
 
         .preview-wave i:nth-child(3) {
@@ -1601,15 +1254,15 @@ export function HomePageClient({
           gap: 12px;
           padding: 14px 16px;
           border: 1px solid rgba(255, 255, 255, 0.1);
-          border-radius: 12px;
+          border-radius: var(--radius-md);
           background: rgba(255, 255, 255, 0.06);
-          color: #f6fff7;
+          color: var(--text-main);
           cursor: pointer;
         }
 
         .mini-item-active {
-          border-color: rgba(183, 255, 74, 0.34);
-          background: rgba(82, 227, 255, 0.1);
+          border-color: rgba(145, 214, 193, 0.34);
+          background: rgba(145, 214, 193, 0.1);
         }
 
         .status-banner {
@@ -1619,30 +1272,22 @@ export function HomePageClient({
           gap: 18px;
           max-width: var(--container-wide);
           margin: 24px auto 0;
-          padding: 24px 28px;
-          border-radius: var(--radius-lg);
-          color: #f6fff7;
+          padding: 20px 0;
+          border-block: 1px solid var(--border-soft);
         }
 
         .section-title {
           margin: 0;
-          color: #f6fff7;
-          font-size: clamp(28px, 4vw, 40px);
-          letter-spacing: -0.04em;
+          color: var(--text-main);
+          font-size: 26px;
+          font-weight: 650;
+          letter-spacing: 0;
         }
 
-        .product-section {
-          position: relative;
-          z-index: 1;
-          max-width: var(--container-wide);
-          margin: 24px auto 0;
-          padding: 28px;
-          border: 1px solid var(--border-soft);
-          border-radius: var(--radius-xl);
-          background:
-            radial-gradient(circle at 88% 0%, rgba(184, 244, 106, 0.08), transparent 26%),
-            rgba(255, 255, 255, 0.04);
-          backdrop-filter: blur(18px);
+        .product-section,
+        .tracks-section {
+          margin: var(--section-gap) auto 0;
+          padding: 0;
         }
 
         .product-section-head {
@@ -1664,7 +1309,7 @@ export function HomePageClient({
           display: grid;
           gap: 14px;
           padding: 22px;
-          min-height: 220px;
+          min-height: 180px;
         }
 
         .value-index {
@@ -1673,9 +1318,9 @@ export function HomePageClient({
           justify-content: center;
           width: 44px;
           height: 30px;
-          border-radius: 999px;
+          border-radius: var(--radius-sm);
           color: var(--accent-strong);
-          background: rgba(184, 244, 106, 0.1);
+          background: rgba(145, 214, 193, 0.1);
           font-size: 12px;
           font-weight: 850;
           font-family: var(--font-mono);
@@ -1692,19 +1337,6 @@ export function HomePageClient({
           margin: 0;
           color: var(--text-muted);
           line-height: 1.75;
-        }
-
-        .tracks-section {
-          max-width: var(--container-wide);
-          margin: 34px auto 0;
-          padding: 28px;
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          border-radius: var(--radius-xl);
-          background:
-            radial-gradient(circle at 12% 0%, rgba(82, 227, 255, 0.08), transparent 28%),
-            rgba(255, 255, 255, 0.045);
-          box-shadow: 0 28px 80px rgba(0, 0, 0, 0.24);
-          backdrop-filter: blur(18px);
         }
 
         .section-head {
@@ -1730,51 +1362,6 @@ export function HomePageClient({
           margin-top: 18px;
         }
 
-        .track-card {
-          display: grid;
-          grid-template-rows: auto 1fr;
-          gap: 14px;
-          padding: 10px;
-          border-radius: var(--radius-lg);
-          background:
-            linear-gradient(135deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03)),
-            rgba(255, 255, 255, 0.045);
-          transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
-        }
-
-        .track-card:hover {
-          border-color: rgba(82, 227, 255, 0.28);
-          box-shadow: 0 28px 70px rgba(0, 0, 0, 0.32);
-        }
-
-        .cover-shell {
-          overflow: hidden;
-          border-radius: 12px;
-          aspect-ratio: 1 / 1;
-          background: #06090b;
-        }
-
-        .cover-image {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          object-position: center;
-        }
-
-        .track-body {
-          display: grid;
-          gap: 12px;
-          padding: 0 4px 4px;
-        }
-
-        .track-footer {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 12px;
-          flex-wrap: wrap;
-        }
-
         .final-cta {
           position: relative;
           z-index: 1;
@@ -1789,25 +1376,11 @@ export function HomePageClient({
           overflow: hidden;
         }
 
-        .final-cta::before {
-          content: "";
-          position: absolute;
-          inset: 0;
-          pointer-events: none;
-          background:
-            radial-gradient(circle at 12% 10%, rgba(101, 220, 233, 0.11), transparent 26%),
-            radial-gradient(circle at 90% 40%, rgba(184, 244, 106, 0.09), transparent 24%);
-        }
-
-        .final-cta > * {
-          position: relative;
-          z-index: 1;
-        }
-
         .final-cta h2 {
           margin: 0;
           color: var(--text-main);
-          font-size: clamp(28px, 4vw, 46px);
+          font-size: 26px;
+          font-weight: 650;
           line-height: 1.05;
           letter-spacing: 0;
         }
@@ -1827,39 +1400,9 @@ export function HomePageClient({
           flex-wrap: wrap;
         }
 
-        .nav-chip:hover,
-        .nav-button:hover,
-        .hero-primary:hover,
-        .hero-secondary:hover,
-        .hero-admin:hover,
-        .featured-link:hover,
-        .track-link:hover,
-        .empty-reset-link:hover,
-        .mini-item:hover {
-          transform: translateY(-2px);
-        }
-
-        @keyframes drift {
-          0%,
-          100% {
-            transform: translate3d(0, 0, 0);
-          }
-          50% {
-            transform: translate3d(16px, -18px, 0);
-          }
-        }
-
         @media (max-width: 1024px) {
-          .topbar {
-            align-items: flex-start;
-          }
-
-          .topnav {
-            justify-content: flex-start;
-          }
-
           .hero-grid {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
           }
 
           .value-grid,
@@ -1879,58 +1422,19 @@ export function HomePageClient({
 
         @media (max-width: 720px) {
           .home-shell {
-            padding: 16px 14px 48px;
+            padding: 12px var(--page-gutter) 48px;
           }
 
-          .topbar {
-            flex-direction: column;
-            align-items: stretch;
-            gap: 16px;
+          .hero-grid {
+            padding: 0;
           }
 
-          .brand-block,
-          .topnav,
-          .artist-actions {
-            width: 100%;
-          }
-
-          .brand-subtitle {
-            max-width: none;
-          }
-
-          .stats-row {
-            grid-template-columns: 1fr;
-          }
-
-          .topnav,
-          .artist-actions {
-            display: grid;
-            grid-template-columns: 1fr;
-          }
-
-          .nav-chip,
-          .nav-button,
-          .role-chip,
-          .nav-muted,
-          .hero-primary,
-          .hero-secondary,
-          .hero-admin,
-          .featured-link,
-          .track-link,
-          .empty-reset-link {
-            width: 100%;
-          }
-
-          .role-chip,
-          .nav-muted {
-            justify-content: center;
-            text-align: center;
+          .section-title, .final-cta h2 {
+            font-size: 22px;
           }
 
           .hero-title {
-            max-width: none;
-            font-size: clamp(30px, 9.4vw, 44px);
-            line-height: 1.08;
+            font-size: min(34px, 10cqi);
           }
 
           .hero-text {
@@ -1939,26 +1443,25 @@ export function HomePageClient({
           }
 
           .hero-actions {
-            display: grid;
-            grid-template-columns: 1fr;
+            gap: 10px;
           }
 
-          .hero-proof {
-            display: grid;
-            grid-template-columns: 1fr;
+          .hero-actions :global(.btn) {
+            width: auto;
+            padding-inline: 10px;
+            min-height: 44px;
           }
 
-          .rail-head,
-          .track-footer {
-            align-items: stretch;
-            flex-direction: column;
+          .featured-spotlight {
+            grid-template-columns: minmax(0, 1fr);
           }
 
-          .product-section,
-          .tracks-section,
+          .tracks-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+
           .final-cta {
             padding: 20px;
-            border-radius: 22px;
           }
 
           .value-card {
@@ -1978,12 +1481,6 @@ export function HomePageClient({
             align-items: flex-start;
           }
 
-          .hero-copy,
-          .rail-card,
-          .status-banner,
-          .track-card {
-            border-radius: 22px;
-          }
         }
 
         @media (prefers-reduced-motion: reduce) {
