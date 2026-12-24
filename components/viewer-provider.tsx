@@ -1,7 +1,6 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { getAdminViewerId } from "@/app/viewer";
 import { createClient } from "@/utils/supabase/client";
 import { ensureUserProfile, getMetadataRole } from "@/utils/supabase/auth";
 import type { ProfileRole } from "@/utils/supabase/config";
@@ -43,7 +42,10 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       // Defer requests until Supabase releases the auth callback lock.
       setTimeout(async () => {
         if (request !== revision) return;
-        const admin = getAdminViewerId().catch(() => null);
+        // This optional menu lookup must not queue a Server Action during navigation.
+        const admin = fetch("/api/viewer/admin", { cache: "no-store" })
+          .then(async (response) => response.ok ? (await response.json()).adminId : null)
+          .catch(() => null);
         // Preserve the homepage's profile initialization. Other pages handle their own setup.
         const data = window.location.pathname === "/"
           ? (await ensureUserProfile(supabase, user)).profile

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ensureUserProfile, getViewerRole } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
@@ -72,7 +72,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState(initialFeedback.message);
   const [messageTone, setMessageTone] = useState<MessageTone>(initialFeedback.tone);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitting, setIsSubmitting] = useState(false);
+  const [navigating, startNavigation] = useTransition();
+  const isSubmitting = submitting || navigating;
   const [canResendConfirmation, setCanResendConfirmation] = useState(false);
 
   const setFeedback = (text: string, tone: MessageTone) => {
@@ -80,8 +82,8 @@ export default function LoginPage() {
     setMessageTone(tone);
   };
 
-  const getTargetPath = (nextRole: Role) => {
-    return nextRole === "artist" ? "/upload" : "/";
+  const enterPlatform = (nextRole: Role) => {
+    startNavigation(() => router.push(nextRole === "artist" ? "/upload" : "/"));
   };
 
   const getEmailRedirectTo = () => {
@@ -130,8 +132,6 @@ export default function LoginPage() {
         },
       });
 
-      setIsSubmitting(false);
-
       if (error) {
         setFeedback(`注册失败：${error.message}`, "error");
         return;
@@ -143,8 +143,7 @@ export default function LoginPage() {
         }
 
         setFeedback(`注册成功，正在进入${roleLabelMap[role]}页面。`, "success");
-        router.push(getTargetPath(role));
-        router.refresh();
+        enterPlatform(role);
         return;
       }
 
@@ -154,8 +153,9 @@ export default function LoginPage() {
         "success"
       );
     } catch (error) {
-      setIsSubmitting(false);
       setFeedback(getAuthFailureMessage(error), "error");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -170,14 +170,14 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
+      // Warm the static upload route while auth resolves the actual account role.
+      router.prefetch("/upload");
       const { data, error } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
       });
 
       if (error) {
-        setIsSubmitting(false);
-
         if (isEmailNotConfirmed(error.message)) {
           setCanResendConfirmation(true);
           setFeedback("邮箱还没有验证。请先打开注册邮件完成验证，或点击下方按钮重发验证邮件。", "error");
@@ -191,12 +191,11 @@ export default function LoginPage() {
       const { role: userRole } = await getViewerRole(supabase, data.user);
 
       setFeedback(`登录成功，正在进入${roleLabelMap[userRole]}页面。`, "success");
-      router.push(getTargetPath(userRole));
-      router.refresh();
-      setIsSubmitting(false);
+      enterPlatform(userRole);
     } catch (error) {
-      setIsSubmitting(false);
       setFeedback(getAuthFailureMessage(error), "error");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -363,7 +362,7 @@ export default function LoginPage() {
                 disabled={isSubmitting}
                 aria-busy={isSubmitting}
               >
-                {isSubmitting ? "处理中..." : "登录"}
+                {navigating ? "正在进入..." : submitting ? "处理中..." : "登录"}
               </button>
 
               <button
@@ -373,7 +372,7 @@ export default function LoginPage() {
                 disabled={isSubmitting}
                 aria-busy={isSubmitting}
               >
-                {isSubmitting ? "处理中..." : `注册为${roleLabelMap[role]}`}
+                {submitting ? "处理中..." : `注册为${roleLabelMap[role]}`}
               </button>
             </div>
 
@@ -399,7 +398,7 @@ export default function LoginPage() {
             <div className="support-copy">
               <span>当前入口：</span>
               <strong>{roleLabelMap[role]}</strong>
-              <span>{isSubmitting ? " · 正在连接认证服务" : " · 可登录或注册"}</span>
+              <span>{navigating ? " · 正在跳转" : submitting ? " · 正在连接认证服务" : " · 可登录或注册"}</span>
             </div>
 
             {message && (
