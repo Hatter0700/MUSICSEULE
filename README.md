@@ -1,6 +1,25 @@
 # MUSICSEULE
 
-MUSICSEULE 是一个面向中国小众独立音乐人的作品发布、发现与成长平台。它关注的不只是上传和播放音乐，而是试图为长尾音乐建立一个更公平的发现入口：让还没有被流量看见的作品，也有机会被认真听见。
+**为中国独立音乐，打开新的发现现场。**
+
+在 MUSICSEULE，音乐人可以独立发布作品，听众可以从一首歌走进创作者的主页。推荐会为新作和低曝光作品留出位置，让还没有被流量看见的音乐，也有机会被认真听见。
+
+![MUSICSEULE 发现首页：交互式推荐引擎与精选作品](docs/screenshots/discover.jpg)
+
+## 产品一览
+
+**从封面开始探索。** 按歌名或音乐人 ID 找到作品，进入详情页试听，把喜欢的歌收进自己的歌单。
+
+![作品列表：独立音乐封面、音乐人、评分与试听入口](docs/screenshots/library.jpg)
+
+**从发布到发现。** 音乐人在工作台裁剪封面、填写创作简介，听众在手机上也能探索新作。
+
+<p align="center">
+  <a href="docs/screenshots/studio.jpg"><img src="docs/screenshots/studio.jpg" width="66%" alt="音乐人发布工作台与封面裁剪预览"></a>
+  <a href="docs/screenshots/mobile.jpg"><img src="docs/screenshots/mobile.jpg" width="30%" alt="手机端发现首页与推荐引擎"></a>
+</p>
+
+> 截图来自本地生产构建。账号、作品、评分和播放量均为演示数据。
 
 ## 项目定位
 
