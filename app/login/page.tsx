@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ensureUserProfile, getViewerRole } from "@/utils/supabase/auth";
+import { ensureUserProfile } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
 
 type Role = "listener" | "artist";
@@ -12,20 +12,20 @@ type MessageTone = "success" | "error" | "";
 const roleOptions: { value: Role; label: string; description: string; hint: string }[] = [
   {
     value: "listener",
-    label: "普通用户入口",
+    label: "听众入口",
     description: "浏览已发布音乐，评分、评论，并创建自己的歌单。",
     hint: "Discover",
   },
   {
     value: "artist",
     label: "音乐人入口",
-    description: "发布、修订、重新点亮信号，把作品交给真实的聆听与判断。",
+    description: "每个账号都能听歌和评分。登录后可随时开通音乐人身份，发布自己的作品。",
     hint: "Publish",
   },
 ];
 
 const roleLabelMap: Record<Role, string> = {
-  listener: "普通用户",
+  listener: "听众",
   artist: "音乐人",
 };
 
@@ -126,9 +126,6 @@ export default function LoginPage() {
         password,
         options: {
           emailRedirectTo: getEmailRedirectTo(),
-          data: {
-            role,
-          },
         },
       });
 
@@ -139,7 +136,7 @@ export default function LoginPage() {
 
       if (data.session) {
         if (data.user) {
-          await ensureUserProfile(supabase, data.user, role);
+          await ensureUserProfile(supabase, data.user);
         }
 
         setFeedback(`注册成功，正在进入${roleLabelMap[role]}页面。`, "success");
@@ -170,8 +167,7 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      // Warm the static upload route while auth resolves the actual account role.
-      router.prefetch("/upload");
+      if (role === "artist") router.prefetch("/upload");
       const { data, error } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
@@ -188,10 +184,10 @@ export default function LoginPage() {
         return;
       }
 
-      const { role: userRole } = await getViewerRole(supabase, data.user);
+      await ensureUserProfile(supabase, data.user);
 
-      setFeedback(`登录成功，正在进入${roleLabelMap[userRole]}页面。`, "success");
-      enterPlatform(userRole);
+      setFeedback("登录成功，正在进入平台。", "success");
+      enterPlatform(role);
     } catch (error) {
       setFeedback(getAuthFailureMessage(error), "error");
     } finally {
@@ -372,7 +368,7 @@ export default function LoginPage() {
                 disabled={isSubmitting}
                 aria-busy={isSubmitting}
               >
-                {submitting ? "处理中..." : `注册为${roleLabelMap[role]}`}
+                {submitting ? "处理中..." : "注册账号"}
               </button>
             </div>
 

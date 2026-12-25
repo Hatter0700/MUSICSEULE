@@ -34,10 +34,6 @@ export function getSafeUser(supabase: BrowserSupabaseClient) {
   return pendingUserRequest;
 }
 
-export function getMetadataRole(user: User | null): ProfileRole {
-  return user?.user_metadata.role === "artist" ? "artist" : "listener";
-}
-
 function getDefaultDisplayName(user: User) {
   return user.email?.split("@")[0] || null;
 }
@@ -58,10 +54,9 @@ function createFallbackProfile(user: User, role: ProfileRole): ProfileRecord {
 
 export async function ensureUserProfile(
   supabase: BrowserSupabaseClient,
-  user: User,
-  preferredRole?: ProfileRole
+  user: User
 ): Promise<ViewerProfileResult> {
-  const fallbackRole = preferredRole ?? getMetadataRole(user);
+  const fallbackRole = "listener";
 
   const { data: existingProfile, error: readError } = await supabase
     .from("profiles")
@@ -87,11 +82,15 @@ export async function ensureUserProfile(
     .from("profiles")
     .insert({
       user_id: user.id,
-      role: fallbackRole,
       display_name: getDefaultDisplayName(user),
     })
     .select("user_id, role, display_name, avatar_url, bio, created_at, updated_at")
     .single();
+
+  if (createError?.code === "23505") {
+    const { data, error } = await supabase.from("profiles").select("*").eq("user_id", user.id).single();
+    return { profile: data, error: error ? new Error(error.message) : null };
+  }
 
   if (createError) {
     return {
@@ -108,13 +107,12 @@ export async function ensureUserProfile(
 
 export async function getViewerRole(
   supabase: BrowserSupabaseClient,
-  user: User,
-  preferredRole?: ProfileRole
+  user: User
 ) {
-  const { profile, error } = await ensureUserProfile(supabase, user, preferredRole);
+  const { profile, error } = await ensureUserProfile(supabase, user);
 
   return {
-    role: profile?.role ?? preferredRole ?? getMetadataRole(user),
+    role: profile?.role ?? "listener",
     error,
   };
 }

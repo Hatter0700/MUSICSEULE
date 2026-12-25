@@ -1,5 +1,6 @@
 "use client";
 
+import { coverSrc } from "@/utils/media";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -78,7 +79,7 @@ export default function MyTracksPage() {
       const { data, error } = await supabase
         .from("tracks")
         .select(
-          "id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by, rights_confirmed, rights_confirmed_at, audio_file_size, cover_file_size, audio_mime_type, cover_mime_type"
+          "id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by, rights_confirmed, rights_confirmed_at, audio_file_size, cover_file_size, audio_mime_type, cover_mime_type"
         )
         .eq("created_by", user.id)
         .order("created_at", { ascending: false });
@@ -101,7 +102,7 @@ export default function MyTracksPage() {
     setActingId(trackId);
     setMessage("");
 
-    const { error } = await supabase.from("tracks").update({ status: nextStatus }).eq("id", trackId);
+    const { error } = await supabase.from("tracks").update({ status: nextStatus }).eq("id", trackId).select("id").single();
 
     setActingId(null);
 
@@ -188,11 +189,7 @@ export default function MyTracksPage() {
       throw new Error(error.message);
     }
 
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from(TRACK_ASSETS_BUCKET).getPublicUrl(path);
-
-    return { path, publicUrl };
+    return path;
   };
 
   const cleanupAssetPaths = async (paths: string[]) => {
@@ -251,8 +248,8 @@ export default function MyTracksPage() {
           editForm.coverFile,
           "image/jpeg"
         );
-        newAssetPaths.push(uploadedCover.path);
-        payload.cover_url = uploadedCover.publicUrl;
+        newAssetPaths.push(uploadedCover);
+        payload.cover_url = uploadedCover;
         payload.cover_file_size = editForm.coverFile.size;
         payload.cover_mime_type = editForm.coverFile.type || "image/jpeg";
 
@@ -269,8 +266,8 @@ export default function MyTracksPage() {
           editForm.audioFile,
           "audio/mpeg"
         );
-        newAssetPaths.push(uploadedAudio.path);
-        payload.audio_url = uploadedAudio.publicUrl;
+        newAssetPaths.push(uploadedAudio);
+        payload.audio_url = uploadedAudio;
         payload.audio_file_size = editForm.audioFile.size;
         payload.audio_mime_type = editForm.audioFile.type || "audio/mpeg";
 
@@ -280,7 +277,8 @@ export default function MyTracksPage() {
         }
       }
 
-      const { error } = await supabase.from("tracks").update(payload).eq("id", track.id);
+      const { data: updated, error } = await supabase.from("tracks").update(payload)
+        .eq("id", track.id).select("audio_version").single();
 
       if (error) {
         await cleanupAssetPaths(newAssetPaths);
@@ -292,7 +290,7 @@ export default function MyTracksPage() {
 
       setTracks((current) =>
         current.map((currentTrack) =>
-          currentTrack.id === track.id ? { ...currentTrack, ...payload } : currentTrack
+          currentTrack.id === track.id ? { ...currentTrack, ...payload, audio_version: updated.audio_version } : currentTrack
         )
       );
       setEditingId(null);
@@ -333,7 +331,7 @@ export default function MyTracksPage() {
   });
 
   const publishedCount = tracks.filter((track) => track.status === "published").length;
-  const draftCount = tracks.filter((track) => track.status === "draft").length;
+  const draftCount = tracks.filter((track) => track.status !== "published").length;
 
   return (
     <>
@@ -365,7 +363,7 @@ export default function MyTracksPage() {
                   <strong className="metric-value">{publishedCount}</strong>
                 </div>
                 <div className="metric-card">
-                  <span className="metric-label">草稿/下架</span>
+                  <span className="metric-label">未发布</span>
                   <strong className="metric-value">{draftCount}</strong>
                 </div>
               </div>
@@ -432,6 +430,7 @@ export default function MyTracksPage() {
                   <option value="all">全部状态</option>
                   <option value="published">已发布</option>
                   <option value="draft">草稿/下架</option>
+                  <option value="blocked">平台封禁</option>
                 </select>
               </div>
             </div>
@@ -464,9 +463,9 @@ export default function MyTracksPage() {
                 return (
                   <article key={track.id} className="track-card">
                     <div className="cover-shell">
-                      {track.cover_url ? (
-                        <Image
-                          src={track.cover_url}
+                      {track.cover_url && track.status !== "blocked" ? (
+                        <Image unoptimized
+                          src={coverSrc(track)!}
                           alt={`${track.title} cover`}
                           width={900}
                           height={900}
@@ -481,7 +480,7 @@ export default function MyTracksPage() {
                     <div className="track-body">
                       <div className="track-head">
                         <StatusTag tone={track.status === "published" ? "published" : "draft"}>
-                          {track.status === "published" ? "已发布" : "草稿/下架"}
+                          {track.status === "published" ? "已发布" : track.status === "blocked" ? "平台封禁" : "草稿/下架"}
                         </StatusTag>
                         <StatusTag tone="muted">
                           {track.rights_confirmed ? "已确认版权" : "未确认版权"}
@@ -644,13 +643,13 @@ export default function MyTracksPage() {
                             type="button"
                             className="primary-button"
                             onClick={() => handleStatusChange(track.id, nextStatus)}
-                            disabled={isActing}
+                            disabled={isActing || track.status === "blocked"}
                           >
                             {isActing
                               ? "处理中..."
                               : track.status === "published"
                                 ? "下架作品"
-                                : "重新发布"}
+                                : track.status === "blocked" ? "平台封禁中" : "重新发布"}
                           </button>
 
                           <button
@@ -668,7 +667,7 @@ export default function MyTracksPage() {
                             type="button"
                             className="plain-button"
                             onClick={() => handleStartEdit(track)}
-                            disabled={isActing}
+                            disabled={isActing || track.status === "blocked"}
                           >
                             编辑信息
                           </button>

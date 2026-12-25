@@ -12,8 +12,12 @@ export async function createServerSupabaseClient() {
         getAll() {
           return cookieStore.getAll().map(({ name, value }) => ({ name, value }));
         },
-        setAll() {
-          // Pages cannot write cookies directly in this project setup.
+        setAll(updates) {
+          try {
+            for (const { name, value, options } of updates) cookieStore.set(name, value, options);
+          } catch {
+            // Server Components cannot write cookies. Proxy refreshes before render.
+          }
         },
       },
     }

@@ -1,8 +1,10 @@
 # MUSICSEULE
 
+**v0.2.0** · [产品迭代记录](CHANGELOG.md) · [升级与验收](docs/v0.2.0.md) · [MIT 许可证](LICENSE)
+
 **为中国独立音乐，打开新的发现现场。**
 
-在 MUSICSEULE，音乐人可以独立发布作品，听众可以从一首歌走进创作者的主页。推荐会为新作和低曝光作品留出位置，让还没有被流量看见的音乐，也有机会被认真听见。
+在 MUSICSEULE，音乐人可以独立发布作品，听众可以从一首歌走进创作者的主页。推荐排序会为新作和低曝光作品加分，让还没有被流量看见的音乐，也有机会被认真听见。
 
 ![MUSICSEULE 发现首页：交互式推荐引擎与精选作品](docs/screenshots/discover.jpg)
 
@@ -47,15 +49,15 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 
 ## 核心功能
 
-- 音乐人注册、登录和作品上传。
+- 注册后默认拥有听众能力，登录后可自助开通音乐人身份。
 - 音频与封面文件上传到 Supabase Storage。
 - 作品标题、作者、简介、版权确认和发布状态管理。
 - 首页公开作品流和推荐排序。
-- 作品详情页播放、播放完成记录、评分、评论和相关作品展示。
-- 完整听完后获得评分资格，降低无效评分对作品的影响。
+- 详情页和两处歌单播放器使用相同的有效播放与完整聆听规则。
+- 登录用户听过当前音频至少 90% 后可以评分，作者不能给自己评分。
 - 普通用户和音乐人都可以创建、编辑和播放私人歌单。
 - 音乐人可以查看、编辑、下架、重新发布和删除自己的作品。
-- 管理员后台可查看平台数据，并在配置服务端密钥后管理作品状态和删除作品。
+- 管理员可封禁作品、解封为草稿或删除作品。
 - Supabase Row Level Security 保护作品、评分、评论、歌单和管理能力。
 
 ## 推荐算法
@@ -65,21 +67,21 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 推荐分主要由以下指标组成：
 
 - `bayesian_quality_score`：基于评分均值和评分数量的贝叶斯质量分，减少少量极端评分对排序的影响。
-- `engagement_score`：综合播放、评论和加入歌单等互动信号，衡量作品是否真正引发用户行为。
+- `engagement_score`：综合完整聆听人数、可见评论人数和加入歌单人数，衡量作品是否真正引发用户行为。
 - `freshness_score`：给予新发布作品一定时间窗口，帮助新作品完成冷启动。
 - `discovery_boost_score`：对高质量但低曝光的作品进行补偿，降低长尾作品被埋没的概率。
 - `exploration_score`：鼓励平台保留探索空间，让用户有机会遇见非头部作品。
 
-这一机制更适合小众独立音乐场景。它承认播放量重要，但不让播放量成为唯一标准；它鼓励高质量作品积累反馈，也给新作品和低曝光作品保留被发现的可能性。
+推荐按登录用户的不同账号计算完整聆听，评论和歌单收藏也按账号去重。首页卡片至少 50% 进入可视区域并连续停留 1 秒才会上报曝光。游客可以贡献公开有效播放，游客行为和作者对自己作品的互动不参与推荐。当前版本按分数排序，固定探索位计划在 v0.2.2 引入。
 
 ## 角色与权限
 
-- `guest`：未登录用户，可以浏览公开作品和播放音乐。
-- `listener`：普通用户，可以完整听完后评分、发表评论、创建和管理歌单。
-- `artist`：音乐人，可以上传、编辑、下架、重新发布和删除自己的作品。
-- `admin`：管理员邮箱白名单用户，可以进入后台；配置 `SUPABASE_SERVICE_ROLE_KEY` 后可执行更完整的管理操作。
+- 游客可以浏览和播放已发布作品。
+- 所有注册账号都能听歌、评论、创建私人歌单，符合聆听要求后可以给其他人的作品评分。
+- 登录后打开账户菜单，选择“开通音乐人”即可自助开通。音乐人保留听众能力，也可以发布和管理自己的作品。
+- 管理员由服务端邮箱白名单识别。封禁与作者下架分开，解封后由作者重新发布。
 
-当前角色主要来自 Supabase 用户 metadata。后续更稳妥的方向是迁移到服务端可控的 `app_metadata` 或独立 `profiles` 表，避免用户可编辑 metadata 直接参与强权限判断。
+数据库使用 `profiles.role` 判定发布权限，用户可编辑的 Auth metadata 不参与授权。评论作者只能修改符合条件的正文，审核字段由平台控制。
 
 ## 技术栈
 
@@ -92,84 +94,45 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 - Supabase Storage
 - Supabase Row Level Security
 
-## 环境变量
-
-在项目根目录创建 `.env.local`：
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-ADMIN_EMAILS=
-```
-
-变量说明：
-
-- `NEXT_PUBLIC_SUPABASE_URL`：Supabase 项目 URL，前端和服务端都会使用。
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`：Supabase anon key，用于客户端登录、查询和 RLS 受控操作。
-- `SUPABASE_SERVICE_ROLE_KEY`：Supabase service role key，仅服务端使用。配置后后台可以读取全站数据并执行管理操作。
-- `ADMIN_EMAILS`：管理员邮箱白名单，多个邮箱可用逗号分隔。
-
-不要把 `.env.local` 提交到仓库。`SUPABASE_SERVICE_ROLE_KEY` 拥有绕过 RLS 的高权限，只能放在可信服务端环境。
-
-## Supabase 初始化
-
-项目的数据库结构和 RLS 策略位于：
-
-```text
-supabase/schema.sql
-```
-
-初始化步骤：
-
-1. 创建 Supabase 项目。
-2. 打开 Supabase SQL Editor。
-3. 执行 `supabase/schema.sql`。
-4. 确认生成 `track-assets` Storage bucket。
-5. 配置 `.env.local` 中的 Supabase URL、anon key、service role key 和管理员邮箱。
-
-`schema.sql` 会创建和配置：
-
-- `tracks`：作品基础信息。
-- `track_ratings`：用户评分。
-- `track_listens`：完整听完记录。
-- `track_play_events`：播放完成事件。
-- `track_comments`：评论与审核字段。
-- `playlists`：用户歌单。
-- `playlist_tracks`：歌单歌曲关系。
-- `track_impressions`：作品曝光记录。
-- `track_play_stats`：播放统计视图。
-- `track_recommendation_scores`：推荐分视图。
-- `track-assets`：封面和音频文件 bucket。
-- 多组 RLS policies：控制公开读取、用户私有数据、音乐人作品管理和评论歌单权限。
-
 ## 本地开发
 
-安装依赖：
+建议使用 Node.js 24 和 npm。安装依赖并将 [.env.example](.env.example) 复制为 `.env.local`。
 
 ```bash
-npm install
+npm ci
 ```
 
-启动开发服务器：
+| 环境变量 | 用途 |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase 项目 URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | 浏览器与服务端共用的公开密钥 |
+| `SUPABASE_SERVICE_ROLE_KEY` | **必填，仅服务端**。用于签发私有资源链接、校验播放、记录曝光和后台操作 |
+| `ADMIN_EMAILS` | 可选，管理员邮箱白名单，多个地址用逗号分隔 |
+| `TRUSTED_CLIENT_IP_HEADER` | 可选，只能填写受信反向代理会覆盖的单一客户端 IP 请求头，默认留空 |
 
-```bash
-npm run dev
-```
+请勿提交 `.env.local`，也不要给服务端密钥添加 `NEXT_PUBLIC_` 前缀。更换公开变量后重新构建。
 
-默认访问：
+### Supabase 初始化
 
-```text
-http://localhost:3000
-```
+1. 在新 Supabase 项目的 SQL Editor 执行 [supabase/schema.sql](supabase/schema.sql)。脚本包含事务，可以重复执行。
+2. 确认 `track-assets` 是私有桶，配置 Auth 的站点 URL 与邮件跳转地址。
+3. 执行 `npm run dev`，访问 [localhost:3000](http://localhost:3000)。通过账户菜单开通音乐人后上传自己拥有授权的音频。
 
-常用命令：
+**已有实例请先阅读[升级说明](docs/v0.2.0.md)**。这次升级会切换文件访问方式，并把旧版未经验证的数据与当前统计分开。应用和数据库需一起升级。
+
+### 验证
 
 ```bash
 npm run lint
+npx tsc --noEmit
+npm test
+npm run test:routes
 npm run build
+npm run test:browser
 npm run start
 ```
+
+`npm test` 使用内存 PostgreSQL。接口测试使用本地模拟服务，请先关闭正在运行的开发服务器。浏览器测试需要已安装的 Edge，使用 Chrome 时可设置 `BROWSER_CHANNEL=chrome`。修改迁移后运行 `npm run schema` 更新初始化快照。
 
 ## 国内可用性
 
@@ -196,19 +159,20 @@ components/             页面组件和图标组件
 utils/supabase/         Supabase 客户端、服务端和管理员工具
 utils/track-assets.ts   音频和封面文件校验、路径处理
 supabase/schema.sql     数据库、RLS、Storage 和推荐视图初始化脚本
-public/                 静态资源和示例音频
+supabase/migrations/    版本化数据库迁移
+proxy.ts                服务端会话刷新
+tests/                  权限、接口和浏览器回归测试
+public/                 静态资源
 ```
 
 ## 已知限制与后续计划
 
-- 将角色权限从 `user_metadata` 迁移到更安全的 `app_metadata` 或 `profiles` 表。
-- 为播放、曝光和推荐信号增加防刷策略，避免推荐分被脚本操纵。
-- 增强上传失败后的资源回滚，确保音频、封面和数据库写入保持一致。
-- 完善评论审核、举报和管理流程。
-- 将首页推荐和搜索改为服务端分页查询，减少一次性拉取全部数据的压力。
-- 丰富音乐人公开主页，加入头像、简介、社交链接、代表作和数据概览。
-- 增加基础测试，覆盖文件校验、权限守卫、推荐视图和上传清理逻辑。
+浏览器上报的播放区间不能证明有人在认真聆听。服务端通过实际文件时长、会话时间、去重和限流降低误计风险。首次播放需要解析文件时长。详见[统计口径和运行限制](docs/v0.2.0.md)。
 
-## 项目状态
+- v0.2.1 计划统一播放器、连续播放、按音乐人名字搜索和登录回跳。
+- v0.2.2 计划增加创作者基础数据面板、真实探索位、推荐理由和首页调频。
+- 后续版本将继续完善资料编辑、分享、举报审核、分页与自托管配置。
 
-当前项目处于 MVP 完善阶段，已经具备独立音乐发布、发现、播放、评分、评论、歌单和后台管理的核心闭环。下一阶段重点是安全权限、推荐抗刷、上传一致性和面向真实用户的部署稳定性。
+## 许可
+
+项目代码采用 [MIT 许可证](LICENSE)。歌曲、封面、用户上传内容和第三方素材的权利归各自权利人所有，代码许可不授予这些内容的使用权。

@@ -1,3 +1,4 @@
+import { coverSrc } from "@/utils/media";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -21,6 +22,7 @@ type TrackSummary = Pick<
   | "created_at"
   | "created_by"
   | "audio_url"
+  | "audio_version"
   | "rights_confirmed"
   | "rights_confirmed_at"
   | "audio_file_size"
@@ -167,9 +169,9 @@ export default async function AdminPage() {
       serviceRoleClient.auth.admin.listUsers({ page: 1, perPage: 1 }),
       serviceRoleClient
         .from("tracks")
-        .select("id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by, rights_confirmed, rights_confirmed_at, audio_file_size, cover_file_size, audio_mime_type, cover_mime_type")
+        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by, rights_confirmed, rights_confirmed_at, audio_file_size, cover_file_size, audio_mime_type, cover_mime_type")
         .order("created_at", { ascending: false }),
-      serviceRoleClient
+      supabase
         .from("track_ratings")
         .select("track_id, score, updated_at, user_id")
         .order("updated_at", { ascending: false }),
@@ -205,7 +207,7 @@ export default async function AdminPage() {
     const [tracksResult, ratingsResult] = await Promise.all([
       supabase
         .from("tracks")
-        .select("id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by, rights_confirmed, rights_confirmed_at, audio_file_size, cover_file_size, audio_mime_type, cover_mime_type")
+        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by, rights_confirmed, rights_confirmed_at, audio_file_size, cover_file_size, audio_mime_type, cover_mime_type")
         .eq("status", "published")
         .order("created_at", { ascending: false }),
       supabase
@@ -282,8 +284,8 @@ export default async function AdminPage() {
               <div className="admin-featured-card">
                 <div className="admin-featured-cover">
                   {topRatedTrack.cover_url ? (
-                    <Image
-                      src={topRatedTrack.cover_url}
+                    <Image unoptimized
+                      src={coverSrc(topRatedTrack)!}
                       alt={`${topRatedTrack.title} cover`}
                       width={240}
                       height={240}
@@ -360,8 +362,8 @@ export default async function AdminPage() {
                   <article key={track.id} className="list-card">
                     <div className="list-cover">
                       {track.cover_url ? (
-                        <Image
-                          src={track.cover_url}
+                        <Image unoptimized
+                          src={coverSrc(track)!}
                           alt={`${track.title} cover`}
                           width={180}
                           height={180}
@@ -379,7 +381,7 @@ export default async function AdminPage() {
                       </div>
                       <div className="list-footer">
                         <StatusTag tone={track.status === "published" ? "published" : "draft"}>
-                          {track.status === "published" ? "已发布" : "草稿"}
+                          {track.status === "published" ? "已发布" : track.status === "blocked" ? "平台封禁" : "草稿"}
                         </StatusTag>
                         <span>{formatDate(track.created_at)}</span>
                       </div>
