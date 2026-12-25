@@ -1,5 +1,6 @@
 "use client";
 
+import { coverSrc } from "@/utils/media";
 import Image from "next/image";
 import Link from "next/link";
 import { useDeferredValue, useMemo, useState, useTransition } from "react";
@@ -48,7 +49,7 @@ export function AdminTrackManager({
     });
   }, [deferredArtistKeyword, deferredKeyword, items]);
 
-  const runStatusUpdate = (trackId: number, nextStatus: TrackStatus) => {
+  const runStatusUpdate = (trackId: number, nextStatus: Exclude<TrackStatus, "published">) => {
     startTransition(async () => {
       setFeedback("");
       const result = await updateAdminTrackStatus(trackId, nextStatus);
@@ -58,6 +59,7 @@ export function AdminTrackManager({
         return;
       }
 
+      setFeedback(result.message);
       setItems((current) =>
         current.map((track) =>
           track.id === trackId ? { ...track, status: nextStatus } : track
@@ -146,8 +148,8 @@ export function AdminTrackManager({
                   <article key={track.id} className="admin-track-row">
                     <div className="admin-track-cover">
                       {track.cover_url ? (
-                        <Image
-                          src={track.cover_url}
+                        <Image unoptimized
+                          src={coverSrc(track)!}
                           alt={`${track.title} cover`}
                           width={180}
                           height={180}
@@ -165,7 +167,7 @@ export function AdminTrackManager({
                         </div>
                         <div className="admin-track-tags">
                           <StatusTag tone={isPublished ? "published" : "draft"}>
-                            {isPublished ? "已发布" : "草稿"}
+                            {isPublished ? "已发布" : track.status === "blocked" ? "平台封禁" : "草稿"}
                           </StatusTag>
                           <StatusTag tone="muted">
                             {track.rights_confirmed ? "已确认版权" : "未确认版权"}
@@ -184,10 +186,10 @@ export function AdminTrackManager({
                           className="admin-secondary-link"
                           disabled={isPending}
                           onClick={() =>
-                            runStatusUpdate(track.id, isPublished ? "draft" : "published")
+                            runStatusUpdate(track.id, track.status === "blocked" ? "draft" : "blocked")
                           }
                         >
-                          {isPublished ? "下架作品" : "重新发布"}
+                          {track.status === "blocked" ? "解封为草稿" : "封禁作品"}
                         </button>
 
                         <button

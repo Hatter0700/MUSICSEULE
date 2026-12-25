@@ -27,7 +27,7 @@ export function formatFileSize(bytes: number) {
 }
 
 export function validateAudioFile(file: File) {
-  if (!ALLOWED_AUDIO_TYPES.has(file.type)) {
+  if (!file.size || !ALLOWED_AUDIO_TYPES.has(file.type) || !/\.(mp3|wav|ogg|flac)$/i.test(file.name)) {
     return "音频格式暂时只支持 MP3、WAV、OGG 或 FLAC。";
   }
 
@@ -39,7 +39,7 @@ export function validateAudioFile(file: File) {
 }
 
 export function validateCoverFile(file: File) {
-  if (!ALLOWED_COVER_TYPES.has(file.type)) {
+  if (!file.size || !ALLOWED_COVER_TYPES.has(file.type) || !/\.(jpe?g|png|webp)$/i.test(file.name)) {
     return "封面格式暂时只支持 JPG、PNG 或 WebP。";
   }
 
@@ -68,4 +68,13 @@ export function extractTrackAssetPath(fileUrl: string | null) {
   }
 
   return normalized.slice(prefixIndex + publicPrefix.length);
+}
+
+// Only sign or remove paths under the track owner's namespace, including v0.1 URLs.
+export function ownedAssetPath(url: string | null, owner: string, folder: "audio" | "covers") {
+  const path = extractTrackAssetPath(url);
+  const prefix = folder + "/" + owner + "/";
+  if (!path?.startsWith(prefix)) return null;
+  const name = path.slice(prefix.length);
+  return /^[a-z0-9_-][a-z0-9_.-]*$/i.test(name) ? path : null;
 }

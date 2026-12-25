@@ -12,7 +12,7 @@ export type ProfileRecord = {
   updated_at: string;
 };
 
-export type TrackStatus = "draft" | "published";
+export type TrackStatus = "draft" | "published" | "blocked";
 
 export type TrackRecord = {
   id: number;
@@ -21,6 +21,7 @@ export type TrackRecord = {
   description: string | null;
   cover_url: string | null;
   audio_url: string;
+  audio_version: number;
   status: TrackStatus;
   created_at: string;
   created_by: string;

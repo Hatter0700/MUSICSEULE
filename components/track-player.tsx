@@ -2,13 +2,16 @@
 
 import { useRef, useState, type CSSProperties } from "react";
 import { PauseIcon, PlayIcon } from "@/components/player-icons";
+import { usePlayback, type PlaybackResult } from "@/components/use-playback";
+import type { TrackRecord } from "@/utils/supabase/config";
 import { TrackArtwork } from "@/components/track-artwork";
 
 type TrackPlayerProps = {
   artistName: string;
   audioUrl?: string | null;
   coverUrl?: string | null;
-  onEnded: () => Promise<void> | void;
+  track: TrackRecord;
+  onResult: (id: number, result: PlaybackResult | null) => void;
   title: string;
 };
 
@@ -23,8 +26,9 @@ function formatTime(value: number) {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
-export function TrackPlayer({ artistName, audioUrl, coverUrl, onEnded, title }: TrackPlayerProps) {
+export function TrackPlayer({ artistName, audioUrl, coverUrl, track, onResult, title }: TrackPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  usePlayback(audioRef, track, onResult);
   const safeAudioUrl = audioUrl?.trim() || null;
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -73,7 +77,7 @@ export function TrackPlayer({ artistName, audioUrl, coverUrl, onEnded, title }: 
     setCurrentTime(nextTime);
   };
 
-  const handleEnded = async () => {
+  const handleEnded = () => {
     const audio = audioRef.current;
 
     setIsPlaying(false);
@@ -83,8 +87,6 @@ export function TrackPlayer({ artistName, audioUrl, coverUrl, onEnded, title }: 
     if (audio) {
       audio.currentTime = 0;
     }
-
-    await onEnded();
   };
 
   if (!safeAudioUrl) {
@@ -135,9 +137,7 @@ export function TrackPlayer({ artistName, audioUrl, coverUrl, onEnded, title }: 
           setAudioError("");
         }}
         onPause={() => setIsPlaying(false)}
-        onEnded={() => {
-          void handleEnded();
-        }}
+        onEnded={handleEnded}
         onError={() => {
           setIsLoadingAudio(false);
           setIsPlaying(false);
