@@ -466,6 +466,12 @@ export default function TrackDetailPage({
     trackId,
   ]);
 
+  useEffect(() => {
+    if (!loading && window.location.hash === "#comments") {
+      document.getElementById("comments")?.scrollIntoView({ block: "start" });
+    }
+  }, [loading, trackId]);
+
   const handlePlayback = (id: number, result: PlaybackResult | null) => {
     if (!result) {
       setRatingMessage("暂时无法验证这次聆听。请刷新页面后重试。");
@@ -884,7 +890,7 @@ export default function TrackDetailPage({
                     </section>
                   )}
 
-                  <section className="surface-card comments-card">
+                  <section id="comments" className="surface-card comments-card" style={{ scrollMarginTop: 100 }}>
                     <div className="section-head">
                       <div>
                         <p className="section-eyebrow">COMMENTS</p>

@@ -15,6 +15,14 @@ const tracks = Array.from({ length: 24 }, (_, i) => ({
   audio_url: "mock", status: "published", created_by: "artist-" + i,
   created_at: new Date(Date.UTC(2026,0,24-i)).toISOString(),
 }));
+const scores = tracks.map(({id}) => ({
+  track_id: id, rating_count: id === 1 ? 12 : 0, average_score: id === 1 ? 9 : 7,
+  play_count: 2, unique_listener_count: 2, comment_count: 1, playlist_add_count: 1,
+  impression_count: id > 18 ? 0 : 100 + id, recommendation_score: 10 - id / 10,
+  bayesian_quality_score: id === 1 ? 9 : 7, engagement_score: 3, freshness_score: id === 2 ? 10 : 1,
+  discovery_boost_score: id > 18 ? 5 : 1, exploration_score: id > 18 ? 10 : 1,
+}));
+let failStats = false;
 let browser;
 try {
   for (let i=0; i<60; i++) {
@@ -35,6 +43,10 @@ try {
       const name = url.pathname.split("/").pop();
       const id = url.searchParams.get("id") ?? "";
       let json = [];
+      if (name === "track_recommendation_scores") {
+        if (failStats) return route.fulfill({ status: 403, json: { message: "unavailable" } });
+        json = scores;
+      }
       if (name === "tracks") {
         if (id.startsWith("eq.")) json = tracks.find(t => t.id === Number(id.slice(3))) ?? null;
         else if (id.startsWith("in.")) json = tracks.filter(t => id.slice(4, -1).split(",").includes(String(t.id)));
@@ -80,10 +92,87 @@ try {
     const el = document.querySelector("audio");
     return el?.src.includes("/" + id + "/audio?") && !el.paused && el.currentTime > 0.05;
   }, id);
-  const order = await cards.evaluateAll(nodes => nodes.map(n => Number(n.dataset.impression)));
+  const readOrder = () => cards.evaluateAll(nodes => nodes.map(n => Number(n.dataset.impression)));
+  const initial = await readOrder();
+  const slots = await cards.evaluateAll(nodes => nodes.flatMap((n, i) => n.dataset.exploration ? [i+1] : []));
+  assert.deepEqual(slots, [4,9,14,19]);
+  assert.ok(slots.every(position => initial[position-1] > 18));
+  assert.match(await cards.nth(3).innerText(), /探索位/);
+  await button(page,"新作").click();
+  assert.equal((await readOrder())[0],2);
+  assert.match(await cards.first().innerText(), /近 7 天发布/);
+  await page.reload();
+  await cards.first().waitFor();
+  assert.equal(await button(page,"新作").getAttribute("aria-pressed"),"true");
+  const editor = page.getByRole("group",{name:"定制推荐权重"});
+  const slider = name => editor.getByRole("slider",{name,exact:true});
+  const percentages = () => editor.getByRole("slider").evaluateAll(nodes => nodes.map(n=>n.valueAsNumber));
+  await button(page,"定制").click();
+  assert.deepEqual(await percentages(),[20,10,10,55,5]);
+  await slider("评分质量").press("End");
+  assert.deepEqual(await percentages(),[100,0,0,0,0]);
+  assert.equal((await readOrder())[0],1);
+  await slider("评分质量").press("ArrowLeft");
+  assert.equal((await percentages())[0],99);
+  await slider("评分质量").press("Home");
+  assert.deepEqual(await percentages(),[0,13,12,69,6]);
+  await slider("新鲜度").press("End");
+  await page.reload();
+  await editor.waitFor();
+  assert.deepEqual(await percentages(),[0,0,0,100,0]);
+  assert.equal((await readOrder())[0],2);
+  await button(page,"综合").click();
+  await button(page,"定制").click();
+  assert.deepEqual(await percentages(),[0,0,0,100,0]);
+  await button(editor,"恢复综合权重").click();
+  assert.deepEqual(await percentages(),[45,20,15,10,10]);
+  assert.deepEqual(await readOrder(),initial);
+  assert.equal(await page.locator("article[data-exploration]").count(),4);
+  await page.setViewportSize({width:360,height:800});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  const exploration = slider("探索");
+  await exploration.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await exploration.boundingBox();
+  await page.mouse.move(x + width * 0.1, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2, y + height / 2, { steps: 10 });
+  await page.mouse.up();
+  assert.ok((await percentages())[4] >= 48);
+  assert.ok((await percentages())[4] <= 52);
+  assert.equal((await percentages()).reduce((a,b)=>a+b),100);
+  // Heavier exploration can promote all eligible songs before the later reserved slots.
+  const promoted = await readOrder();
+  assert.ok(promoted[0] > 18 && promoted[3] > 18);
+  assert.equal(new Set(promoted).size,24);
+  assert.equal(await cards.nth(3).getAttribute("data-exploration"),"true");
+  await page.setViewportSize({width:1280,height:850});
+  console.log("PASS custom tuning, keyboard limits, mobile input, reset and persisted weights");
+  await button(page,"探索").click();
+  assert.ok((await readOrder())[0] > 18);
+  await button(page,"口碑").click();
+  assert.equal((await readOrder())[0],1);
+  await button(page,"综合").click();
+  const order = await readOrder();
+  assert.deepEqual(order,initial);
+  await page.evaluate(() => scrollTo(0,0));
+  if (process.env.PLAYER_SCREENSHOTS) {
+    await page.screenshot({ path: ".local-archive/v022-home.png" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: ".local-archive/v022-mobile.png" });
+    await page.setViewportSize({ width: 1280, height: 850 });
+  }
+  console.log("PASS four tunings, persisted preference, fixed slots and recommendation evidence");
   await cards.first().locator(".music-track-play").click();
   await playing(order[0]);
+  await button(page,"定制").click();
+  await slider("新鲜度").press("End");
+  assert.equal((await readOrder())[0],2);
+  await playing(order[0]);
+  await button(page,"综合").click();
   if (process.env.PLAYER_SCREENSHOTS) await page.screenshot({ path: ".local-archive/player-desktop.png" });
+  await button(page,"新作").click();
+  assert.equal((await readOrder())[0],2);
+  await playing(order[0]);
   const first = await audio.elementHandle();
   assert.equal(await audio.count(), 1);
   await bar.getByRole("link").click();
@@ -124,6 +213,7 @@ try {
   await page.waitForURL(/keyword=/);
   await cards.first().waitFor();
   assert.equal(await cards.count(), 1);
+  assert.equal(await page.locator("[data-exploration],.music-track-reason").count(),0);
   assert.equal(await cards.first().getAttribute("data-impression"), "1");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   await button(bar, "打开播放队列").click();
@@ -159,6 +249,15 @@ try {
   await page.getByRole("button", { name: /音乐人入口/ }).click();
   await page.getByRole("heading", { name: "音乐人登录 / 注册" }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+  failStats = true;
+  await page.goto(origin);
+  await page.getByText(/部分作品统计暂不可用/).waitFor();
+  assert.equal(await cards.count(), 24);
+  assert.equal(await page.locator("[data-exploration],.music-track-reason").count(),0);
+  failStats = false;
+  await button(page,"重试").click();
+  await page.locator("[data-exploration]").first().waitFor();
+  console.log("PASS missing stats do not imply zero exposure and can be retried");
   assert.deepEqual(errors, []);
   console.log("PASS mobile login and artist entry");
 } finally {

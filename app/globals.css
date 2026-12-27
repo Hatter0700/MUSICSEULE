@@ -1876,6 +1876,21 @@ button:enabled:active, .btn:active {
   box-shadow: 0 22px 42px rgba(145, 214, 193, 0.22);
 }
 
+.music-track-reason {
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.music-track-card[data-exploration] {
+  border-color: #e5bd7966;
+}
+
+.music-track-card[data-exploration] .music-track-reason {
+  color: #e5bd79;
+}
+
 .music-track-content {
   display: grid;
   gap: 13px;

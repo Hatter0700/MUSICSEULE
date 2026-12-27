@@ -1,4 +1,6 @@
 "use client";
+import { CreatorDashboard } from "@/components/creator-dashboard";
+import { useViewer } from "@/components/viewer-provider";
 import { loginHref } from "@/utils/navigation";
 
 import { coverSrc } from "@/utils/media";
@@ -32,9 +34,16 @@ type EditForm = {
 type StatusFilter = "all" | TrackStatus;
 
 export default function MyTracksPage() {
+  const viewer = useViewer();
+  if (viewer === undefined) return <main className="page-shell" role="status">正在确认账号…</main>;
+  return <ArtistLibrary key={viewer?.id ?? "guest"} />;
+}
+
+function ArtistLibrary() {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const [tracks, setTracks] = useState<TrackRecord[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("正在读取你的作品...");
   const [actingId, setActingId] = useState<number | null>(null);
@@ -92,6 +101,7 @@ export default function MyTracksPage() {
       }
 
       setTracks((data ?? []) as TrackRecord[]);
+      setLoaded(true);
       setLoading(false);
       setMessage("");
     };
@@ -351,23 +361,8 @@ export default function MyTracksPage() {
               <p className="eyebrow">ARTIST LIBRARY</p>
               <h1 className="page-title">我的作品</h1>
               <p className="page-copy">
-                这里是你的创作者工作台。你可以查看自己上传过的作品，继续发布、下架、编辑信息，或者删除不再需要的内容。
+                共 {tracks.length} 首 · 已发布 {publishedCount} 首 · 未发布 {draftCount} 首
               </p>
-
-              <div className="metrics-row">
-                <div className="metric-card">
-                  <span className="metric-label">全部作品</span>
-                  <strong className="metric-value">{tracks.length}</strong>
-                </div>
-                <div className="metric-card">
-                  <span className="metric-label">已发布</span>
-                  <strong className="metric-value">{publishedCount}</strong>
-                </div>
-                <div className="metric-card">
-                  <span className="metric-label">未发布</span>
-                  <strong className="metric-value">{draftCount}</strong>
-                </div>
-              </div>
             </div>
 
             <div className="hero-actions">
@@ -379,6 +374,9 @@ export default function MyTracksPage() {
               </Link>
             </div>
           </section>
+
+          {loaded && <CreatorDashboard tracks={tracks}
+            key={tracks.map(t => `${t.id}-${t.status}-${t.audio_version}`).join(",")} />}
 
           <section className="toolbar-card">
             <div className="toolbar-head">
@@ -808,37 +806,6 @@ export default function MyTracksPage() {
           line-height: 1.9;
         }
 
-        .metrics-row {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 14px;
-          margin-top: 24px;
-        }
-
-        .metric-card {
-          padding: 18px;
-          border-radius: 24px;
-          border: 1px solid rgba(28, 28, 28, 0.08);
-          background: rgba(255, 255, 255, 0.72);
-        }
-
-        .metric-label {
-          display: block;
-          color: #7d3d2c;
-          font-size: 12px;
-          font-weight: 700;
-          letter-spacing: 0.14em;
-          text-transform: uppercase;
-        }
-
-        .metric-value {
-          display: block;
-          margin-top: 12px;
-          color: #181511;
-          font-size: clamp(24px, 3vw, 34px);
-          line-height: 1;
-        }
-
         .hero-actions {
           display: flex;
           gap: 12px;
@@ -996,11 +963,13 @@ export default function MyTracksPage() {
 
         .cards-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
           gap: 20px;
         }
 
         .track-card {
+          min-width: 0;
+          overflow-wrap: anywhere;
           display: flex;
           flex-direction: column;
           gap: 18px;
@@ -1181,15 +1150,13 @@ export default function MyTracksPage() {
         }
 
         .eyebrow,
-        .section-eyebrow,
-        .metric-label {
+        .section-eyebrow {
           color: #b7ff4a;
         }
 
         .page-title,
         .toolbar-head h2,
         .empty-card h2,
-        .metric-value,
         .track-title,
         .info-strip strong {
           color: #f6fff7;
@@ -1213,7 +1180,6 @@ export default function MyTracksPage() {
           color: rgba(246, 255, 247, 0.62);
         }
 
-        .metric-card,
         .field-input,
         .field-textarea,
         .info-strip,
@@ -1313,7 +1279,6 @@ export default function MyTracksPage() {
             font-size: clamp(34px, 12vw, 52px);
           }
 
-          .metrics-row,
           .actions-row {
             grid-template-columns: 1fr;
           }
