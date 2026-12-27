@@ -1,4 +1,5 @@
 "use client";
+import { loginHref } from "@/utils/navigation";
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -91,7 +92,7 @@ export default function UploadPage() {
       if (!user) {
         setGuardState("blocked");
         setGuardMessage("你还没有登录，正在返回登录页...");
-        router.replace("/login");
+        router.replace(loginHref("/upload"));
         return;
       }
 
@@ -118,7 +119,8 @@ export default function UploadPage() {
       setGuardMessage("暂时无法开通，请稍后再试。");
       return;
     }
-    window.location.reload();
+    setGuardState("allowed");
+    window.dispatchEvent(new Event("musicseule:artist-enabled"));
   };
 
   const handleUpload = async () => {
@@ -158,7 +160,7 @@ export default function UploadPage() {
 
     if (userError || !user) {
       setFeedback("登录状态已失效，请重新登录。", "error");
-      router.replace("/login");
+      router.replace(loginHref("/upload"));
       return;
     }
 
@@ -294,7 +296,7 @@ export default function UploadPage() {
             <p>{guardMessage}</p>
             {guardState === "activate" ? (
               <button className="btn btn-primary" type="button" onClick={activateArtist}>开通并开始发布</button>
-            ) : guardState === "blocked" && <Link href="/login" className="back-link">返回登录页</Link>}
+            ) : guardState === "blocked" && <Link href={loginHref("/upload")} className="back-link">返回登录页</Link>}
             <Link href="/" className="back-link">返回首页</Link>
           </section>
         </main>

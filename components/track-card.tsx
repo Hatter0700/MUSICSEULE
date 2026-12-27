@@ -1,5 +1,8 @@
 "use client";
 
+import { ListPlus, Pause, Play } from "lucide-react";
+import { usePlayer } from "@/components/player-provider";
+import { sameTrack, type QueueTrack } from "@/utils/queue";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -12,6 +15,8 @@ type TrackCardBadge = {
 };
 
 type TrackCardProps = {
+  track: QueueTrack;
+  queue: QueueTrack[];
   impressionId?: number;
   artistHref?: string;
   artistName: string;
@@ -26,7 +31,7 @@ type TrackCardProps = {
 };
 
 export function TrackCard({
-  impressionId,
+  track, queue, impressionId,
   artistHref,
   artistName,
   badges = [],
@@ -38,6 +43,8 @@ export function TrackCard({
   revealDelayMs,
   title,
 }: TrackCardProps) {
+  const player = usePlayer();
+  const playing = sameTrack(track, player.track) && player.playing;
   const cardRef = useRef<HTMLElement | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
   const safeTitle = title.trim() || "未命名作品";
@@ -104,9 +111,14 @@ export function TrackCard({
           <CoverPlaceholder compact label="MUSICSEULE" />
         )}
 
-        <Link href={href} className="music-track-play" aria-label={`进入详情试听《${safeTitle}》`}>
-          <span aria-hidden="true" />
-        </Link>
+        {!player.tracks.some(item => sameTrack(item, track)) && (
+          <button className="music-track-add" title="加入队列" onClick={() => player.append(track)}
+            aria-label={`加入队列《${safeTitle}》`}><ListPlus size={20} /></button>
+        )}
+        <button className="music-track-play" onClick={() => player.playTrack(track, queue)}
+          aria-label={`${playing ? "暂停" : "播放"}《${safeTitle}》`}>
+          {playing ? <Pause fill="currentColor" size={18} /> : <Play fill="currentColor" size={18} />}
+        </button>
       </div>
 
       <div className="music-track-content">

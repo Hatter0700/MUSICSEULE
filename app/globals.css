@@ -1855,15 +1855,21 @@ button:enabled:active, .btn:active {
   transition: transform 160ms ease, box-shadow 180ms ease;
 }
 
-.music-track-play span {
-  display: block;
-  width: 0;
-  height: 0;
-  margin-left: 3px;
-  border-top: 8px solid transparent;
-  border-bottom: 8px solid transparent;
-  border-left: 12px solid var(--text-inverse);
+.music-track-play { color: var(--text-inverse); cursor: pointer; }
+.music-track-add {
+  position: absolute;
+  right: 70px;
+  bottom: 16px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: #101314cc;
+  color: white;
+  border-radius: 50%;
+  cursor: pointer;
 }
+.music-track-add:hover { color: var(--accent); }
 
 .music-track-play:hover {
   transform: translateY(-1px) scale(1.04);
@@ -2012,6 +2018,21 @@ button:enabled:active, .btn:active {
   font-weight: 820;
   letter-spacing: 0;
   text-transform: uppercase;
+}
+
+.track-player-head .track-player-meta {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.track-player-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent);
+  width: 40px;
+  height: 44px;
+  cursor: pointer;
 }
 
 .track-player-meta h3 {

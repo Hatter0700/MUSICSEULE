@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { returnPath, withReturn } from "@/utils/navigation";
+import { Suspense, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ensureUserProfile } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
 
@@ -45,13 +46,7 @@ function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-function getInitialFeedback(): { message: string; tone: MessageTone } {
-  if (typeof window === "undefined") {
-    return { message: "", tone: "" };
-  }
-
-  const params = new URLSearchParams(window.location.search);
-
+function getInitialFeedback(params: URLSearchParams): { message: string; tone: MessageTone } {
   if (params.get("verified") === "1") {
     return { message: "邮箱验证已完成，现在可以登录。", tone: "success" };
   }
@@ -64,9 +59,15 @@ function getInitialFeedback(): { message: string; tone: MessageTone } {
 }
 
 export default function LoginPage() {
+  return <Suspense><LoginForm /></Suspense>;
+}
+
+function LoginForm() {
+  const params = useSearchParams();
+  const next = returnPath(params.get("next"));
   const router = useRouter();
   const [supabase] = useState(() => createClient());
-  const [initialFeedback] = useState(getInitialFeedback);
+  const [initialFeedback] = useState(() => getInitialFeedback(params));
   const [role, setRole] = useState<Role>("listener");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -83,15 +84,15 @@ export default function LoginPage() {
   };
 
   const enterPlatform = (nextRole: Role) => {
-    startNavigation(() => router.push(nextRole === "artist" ? "/upload" : "/"));
+    startNavigation(() => router.replace(next ?? (nextRole === "artist" ? "/upload" : "/")));
   };
 
   const getEmailRedirectTo = () => {
-    return `${window.location.origin}/login?verified=1`;
+    return window.location.origin + withReturn("/login?verified=1", next);
   };
 
   const getPasswordResetRedirectTo = () => {
-    return `${window.location.origin}/reset-password`;
+    return window.location.origin + withReturn("/reset-password", next);
   };
 
   const validateCredentials = (requirePassword: boolean) => {

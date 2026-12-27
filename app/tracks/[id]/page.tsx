@@ -1,9 +1,9 @@
 "use client";
 
-import { audioSrc, coverSrc } from "@/utils/media";
+import { coverSrc } from "@/utils/media";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useCallback, useEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import {
   NextIcon,
   PauseIcon,
@@ -15,7 +15,9 @@ import {
 } from "@/components/player-icons";
 import { StatusTag } from "@/components/status-tag";
 import { TrackArtwork } from "@/components/track-artwork";
-import { usePlayback, type PlaybackResult } from "@/components/use-playback";
+import { loginHref } from "@/utils/navigation";
+import { usePlaylistPlayer } from "@/components/player-provider";
+import { usePlaybackResult, type PlaybackResult } from "@/components/use-playback";
 import { TrackPlayer } from "@/components/track-player";
 import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
@@ -33,7 +35,6 @@ import {
 import { extractTrackAssetPath } from "@/utils/track-assets";
 
 type ViewerRole = "guest" | "listener" | "artist";
-type PlayMode = "sequence" | "repeat-one" | "shuffle";
 type PlaylistTrackItem = PlaylistTrackWithTrack & { tracks: TrackRecord };
 type RelatedTrack = TrackRecord & {
   ratingAverage: number | null;
@@ -85,7 +86,6 @@ export default function TrackDetailPage({
   const { id } = use(params);
   const router = useRouter();
   const trackId = Number(id);
-  const playlistAudioRef = useRef<HTMLAudioElement | null>(null);
   const [supabase] = useState(() => createClient());
   const [track, setTrack] = useState<TrackRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -112,14 +112,16 @@ export default function TrackDetailPage({
   const [playlistItems, setPlaylistItems] = useState<PlaylistTrackItem[]>([]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [playlistMessage, setPlaylistMessage] = useState("");
-  const [playlistIndex, setPlaylistIndex] = useState(0);
-  const [playlistMode, setPlaylistMode] = useState<PlayMode>("sequence");
-  const [isPlaylistPlaying, setIsPlaylistPlaying] = useState(false);
   const [isPlaylistActing, setIsPlaylistActing] = useState(false);
   const [ownerMessage, setOwnerMessage] = useState("");
   const [isOwnerActing, setIsOwnerActing] = useState(false);
 
   const selectedPlaylist = playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
+  const {
+    currentIndex: playlistIndex, playMode: playlistMode, setPlayMode: setPlaylistMode,
+    isPlaying: isPlaylistPlaying, playAt: playPlaylistAt, playNext: playPlaylistNext,
+    togglePlayback: togglePlaylistPlayback,
+  } = usePlaylistPlayer(playlistItems);
   const currentPlaylistItem = playlistItems[playlistIndex] ?? null;
   const isTrackOwner = Boolean(track && viewerId && track.created_by === viewerId);
 
@@ -311,8 +313,6 @@ export default function TrackDetailPage({
       );
 
       setPlaylistItems(items);
-      setPlaylistIndex(0);
-      setIsPlaylistPlaying(false);
     },
     [supabase]
   );
@@ -466,18 +466,6 @@ export default function TrackDetailPage({
     trackId,
   ]);
 
-  useEffect(() => {
-    const audio = playlistAudioRef.current;
-
-    if (!audio || !currentPlaylistItem) {
-      return;
-    }
-
-    if (isPlaylistPlaying) {
-      void audio.play().catch(() => setIsPlaylistPlaying(false));
-    }
-  }, [currentPlaylistItem, isPlaylistPlaying]);
-
   const handlePlayback = (id: number, result: PlaybackResult | null) => {
     if (!result) {
       setRatingMessage("暂时无法验证这次聆听。请刷新页面后重试。");
@@ -492,9 +480,7 @@ export default function TrackDetailPage({
     }
   };
 
-  const finishPlaylistReport = usePlayback(
-    playlistAudioRef, loading ? null : currentPlaylistItem?.tracks ?? null, handlePlayback
-  );
+  usePlaybackResult(track, handlePlayback);
 
   const handleSaveRating = async () => {
     if (!track || isTrackOwner || !viewerId || !hasCompletedListen) {
@@ -656,74 +642,13 @@ export default function TrackDetailPage({
     await loadPlaylistItems(selectedPlaylistId);
   };
 
-  const playPlaylistAt = (index: number) => {
-    if (!playlistItems[index]) {
-      return;
-    }
-
-    setPlaylistIndex(index);
-    setIsPlaylistPlaying(true);
-  };
-
-  const playPlaylistNext = () => {
-    if (playlistItems.length === 0) {
-      return;
-    }
-
-    if (playlistMode === "shuffle" && playlistItems.length > 1) {
-      let nextIndex = Math.floor(Math.random() * playlistItems.length);
-      if (nextIndex === playlistIndex) {
-        nextIndex = (nextIndex + 1) % playlistItems.length;
-      }
-      playPlaylistAt(nextIndex);
-      return;
-    }
-
-    playPlaylistAt((playlistIndex + 1) % playlistItems.length);
-  };
-
-  const togglePlaylistPlayback = () => {
-    const audio = playlistAudioRef.current;
-
-    if (!audio || !currentPlaylistItem) {
-      return;
-    }
-
-    if (isPlaylistPlaying) {
-      audio.pause();
-      setIsPlaylistPlaying(false);
-      return;
-    }
-
-    void audio.play().then(() => setIsPlaylistPlaying(true));
-  };
-
-  const handlePlaylistEnded = async () => {
-    if (!currentPlaylistItem) {
-      return;
-    }
-
-    await finishPlaylistReport();
-
-    if (playlistMode === "repeat-one") {
-      const audio = playlistAudioRef.current;
-      if (audio) {
-        audio.currentTime = 0;
-        await audio.play();
-      }
-      return;
-    }
-
-    playPlaylistNext();
-  };
-
   const renderRatingAction = () => {
     if (isTrackOwner) {
       return <p className="rating-note">你可以查看听众反馈，不能给自己的作品评分。</p>;
     }
 
     if (viewerRole === "guest") {
-      return <p className="rating-note">登录后听完这首歌，即可评分。</p>;
+      return <p className="rating-note"><Link className="secondary-link" href={loginHref("/tracks/" + trackId)}>登录</Link>后听完这首歌，即可评分。</p>;
     }
 
     if (!hasCompletedListen) {
@@ -896,15 +821,7 @@ export default function TrackDetailPage({
                       播放满 30 秒计为有效播放，短作品听满 90% 即可。登录后听满 90% 可为他人的作品评分。
                     </p>
 
-                    <TrackPlayer
-                      key={track.id}
-                      artistName={track.artist_name}
-                      audioUrl={track.status === "blocked" ? null : audioSrc(track)}
-                      coverUrl={coverSrc(track)}
-                      track={track}
-                      onResult={handlePlayback}
-                      title={track.title}
-                    />
+                    <TrackPlayer track={track} related={relatedTracks} />
                   </section>
 
                   <section className="surface-card">
@@ -1005,7 +922,7 @@ export default function TrackDetailPage({
                       </div>
                     ) : (
                       <p className="comment-note">
-                        登录后可以发表评论。现在可以先浏览其他听众留下的内容。
+                        <Link className="secondary-link" href={loginHref("/tracks/" + trackId)}>登录</Link>后可以发表评论。现在可以先浏览其他听众留下的内容。
                       </p>
                     )}
 
@@ -1147,8 +1064,6 @@ export default function TrackDetailPage({
                             <p>{currentPlaylistItem?.tracks.title ?? "选择歌单后可在这里连续播放"}</p>
                           </div>
 
-                          <audio ref={playlistAudioRef} onEnded={handlePlaylistEnded}
-                            src={currentPlaylistItem ? audioSrc(currentPlaylistItem.tracks) : undefined} />
 
                           <div className="playlist-controls">
                             <button type="button" onClick={togglePlaylistPlayback} disabled={!currentPlaylistItem}>
@@ -1199,7 +1114,7 @@ export default function TrackDetailPage({
                         </div>
                       </>
                     ) : (
-                      <p className="playlist-feedback">登录后可以创建歌单并收藏当前歌曲。</p>
+                      <p className="playlist-feedback"><Link className="secondary-link" href={loginHref("/tracks/" + trackId)}>登录</Link>后可以创建歌单并收藏当前歌曲。</p>
                     )}
                   </section>
 

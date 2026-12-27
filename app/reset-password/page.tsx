@@ -1,8 +1,9 @@
 "use client";
+import { withReturn } from "@/utils/navigation";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 
 type MessageTone = "success" | "error" | "";
@@ -16,6 +17,11 @@ function getAuthFailureMessage(error: unknown) {
 }
 
 export default function ResetPasswordPage() {
+  return <Suspense><ResetPasswordForm /></Suspense>;
+}
+
+function ResetPasswordForm() {
+  const next = useSearchParams().get("next");
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const [password, setPassword] = useState("");
@@ -101,7 +107,7 @@ export default function ResetPasswordPage() {
       await supabase.auth.signOut();
       setFeedback("密码已更新，即将返回登录页。", "success");
       window.setTimeout(() => {
-        router.push("/login?passwordUpdated=1");
+        router.replace(withReturn("/login?passwordUpdated=1", next));
         router.refresh();
       }, 800);
     } catch (error) {
@@ -118,7 +124,7 @@ export default function ResetPasswordPage() {
         <div className="grid-lines" aria-hidden="true" />
 
         <section className="reset-panel">
-          <Link href="/login" className="back-link">
+          <Link href={withReturn("/login", next)} className="back-link">
             返回登录页
           </Link>
 
