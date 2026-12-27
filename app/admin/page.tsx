@@ -6,7 +6,9 @@ import { redirect } from "next/navigation";
 import { AdminTrackManager } from "@/components/admin-track-manager";
 import { CoverPlaceholder } from "@/components/cover-placeholder";
 import { StatusTag } from "@/components/status-tag";
-import { createServiceRoleSupabaseClient, getAdminEmails } from "@/utils/supabase/admin";
+import { categories } from "@/utils/feedback";
+import { resolveFeedback } from "./actions";
+import { createServiceRoleSupabaseClient, isAdmin } from "@/utils/supabase/admin";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import type { TrackRatingRecord, TrackRecord } from "@/utils/supabase/config";
 
@@ -120,11 +122,7 @@ export default async function AdminPage() {
     redirect(loginHref("/admin"));
   }
 
-  const adminEmails = getAdminEmails();
-  const viewerEmail = (user.email ?? "").toLowerCase();
-  const isAllowed = adminEmails.size > 0 && adminEmails.has(viewerEmail);
-
-  if (!isAllowed) {
+  if (!isAdmin(user)) {
     return (
       <main className="admin-shell">
         <div className="admin-ambient admin-ambient-left" />
@@ -134,9 +132,7 @@ export default async function AdminPage() {
           <p className="admin-kicker">MUSICSEULE ADMIN</p>
           <h1>当前账号没有后台访问权限</h1>
           <p>
-            后台现在只对指定邮箱开放。请确认当前登录邮箱已经加入
-            <code className="admin-inline-code">ADMIN_EMAILS</code>
-            白名单。
+            仅已确认邮箱且获授权的管理员账号可以访问后台。
           </p>
           <div className="admin-blocked-actions">
             <Link href="/" className="admin-primary-link">
@@ -153,6 +149,9 @@ export default async function AdminPage() {
 
   const serviceRoleClient = createServiceRoleSupabaseClient();
   const hasServiceRole = Boolean(serviceRoleClient);
+  const feedback = await serviceRoleClient?.from("beta_feedback")
+    .select("id,created_at,category,message,contact", { count: "exact" })
+    .is("resolved_at", null).order("created_at").limit(20);
 
   let totalUsers = 0;
   let totalTracks = 0;
@@ -313,6 +312,24 @@ export default async function AdminPage() {
             )}
           </div>
         </section>
+
+        <details className="admin-feedback">
+          <summary>内测反馈与投诉 · {feedback?.count ?? "—"} 条待处理</summary>
+          {!feedback || feedback.error ? <p>暂时无法读取反馈，请检查服务端配置及数据库迁移。</p> :
+            !feedback.count ? <p>暂无待处理反馈。</p> : <p>优先显示最早收到的 20 条。处理完毕后，后续反馈会自动补上。</p>}
+          {feedback?.data?.map(row => (
+            <article key={row.id}>
+              <strong>{categories[row.category as keyof typeof categories]}</strong>
+              <time>{new Date(row.created_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })} 北京时间</time>
+              <p>{row.message}</p>
+              {row.contact && <p>联系邮箱　{row.contact}</p>}
+              <form action={resolveFeedback}>
+                <input type="hidden" name="id" value={row.id} />
+                <button type="submit" className="btn btn-secondary">标为已处理</button>
+              </form>
+            </article>
+          ))}
+        </details>
 
         <section className="metric-grid">
           <article className="metric-card metric-card-strong">

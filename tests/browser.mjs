@@ -249,6 +249,40 @@ try {
   await page.getByRole("button", { name: /音乐人入口/ }).click();
   await page.getByRole("heading", { name: "音乐人登录 / 注册" }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+  let signupDestination;
+  await page.route("**/auth/v1/signup**", route => {
+    const request = route.request();
+    const headers = { "access-control-allow-origin":"*", "access-control-allow-methods":"POST",
+      "access-control-allow-headers":request.headers()["access-control-request-headers"] ?? "*" };
+    if (request.method() === "OPTIONS") return route.fulfill({status:204,headers});
+    signupDestination = new URL(request.url()).searchParams.get("redirect_to");
+    return route.fulfill({headers,json:{ id:"test", identities:[] }});
+  });
+  await page.locator("#email").fill("test@example.com");
+  await page.locator("#password").fill("local-only-fixture");
+  await button(page,"注册账号").click();
+  await page.getByText(/请查收注册验证邮件/).waitFor();
+  assert.equal(signupDestination,origin+"/auth/callback?type=signup&next=%2Fupload");
+  console.log("PASS open signup and artist confirmation redirect");
+  await page.getByRole("link",{name:"内测反馈与使用规则"}).click();
+  await page.getByRole("heading",{name:"内测反馈",exact:true}).waitFor();
+  let submissions = 0;
+  await page.route("**/api/feedback",route => {
+    assert.deepEqual(route.request().postDataJSON(),{category:"bug",message:"账户登录遇到问题",contact:null});
+    return route.fulfill({status:++submissions === 1 ? 429 : 204});
+  });
+  await page.locator("textarea").fill("账户登录遇到问题");
+  await button(page,"提交反馈").click();
+  await page.getByText(/提交较频繁/).waitFor();
+  assert.equal(await page.locator("textarea").inputValue(),"账户登录遇到问题");
+  await button(page,"提交反馈").click();
+  await page.getByText(/反馈已送到/).waitFor();
+  assert.equal(await page.locator("textarea").inputValue(),"");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.goto(origin+"/auth/verify#type=unknown");
+  await button(page,"验证并继续").click();
+  await page.getByText(/邮件链接不完整/).waitFor();
+  console.log("PASS mobile feedback form, retry after rate limit and invalid link");
   failStats = true;
   await page.goto(origin);
   await page.getByText(/部分作品统计暂不可用/).waitFor();

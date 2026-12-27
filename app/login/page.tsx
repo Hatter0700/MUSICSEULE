@@ -47,8 +47,8 @@ function isValidEmail(value: string) {
 }
 
 function getInitialFeedback(params: URLSearchParams): { message: string; tone: MessageTone } {
-  if (params.get("verified") === "1") {
-    return { message: "邮箱验证已完成，现在可以登录。", tone: "success" };
+  if (params.get("authError") === "1") {
+    return { message: "邮件链接已失效或浏览器不匹配。请先尝试登录，或在原浏览器重新发送邮件。", tone: "error" };
   }
 
   if (params.get("passwordUpdated") === "1") {
@@ -88,11 +88,11 @@ function LoginForm() {
   };
 
   const getEmailRedirectTo = () => {
-    return window.location.origin + withReturn("/login?verified=1", next);
+    return window.location.origin + withReturn("/auth/callback?type=signup", next ?? (role === "artist" ? "/upload" : "/"));
   };
 
   const getPasswordResetRedirectTo = () => {
-    return window.location.origin + withReturn("/reset-password", next);
+    return window.location.origin + withReturn("/auth/callback?type=recovery", next);
   };
 
   const validateCredentials = (requirePassword: boolean) => {
@@ -131,7 +131,7 @@ function LoginForm() {
       });
 
       if (error) {
-        setFeedback(`注册失败：${error.message}`, "error");
+        setFeedback(error.status === 429 ? "请求过于频繁，请稍后再试。" : "暂时无法注册，请检查邮箱、密码及邮件服务。已有账号可直接登录。", "error");
         return;
       }
 
@@ -147,7 +147,7 @@ function LoginForm() {
 
       setCanResendConfirmation(true);
       setFeedback(
-        `注册成功，验证邮件已发送到 ${normalizedEmail}。请先完成邮箱验证，再回来登录。`,
+        "请查收注册验证邮件。已有账号可直接登录或找回密码。",
         "success"
       );
     } catch (error) {
@@ -316,7 +316,7 @@ function LoginForm() {
             <div className="form-header">
               <p className="panel-label">ACCOUNT</p>
               <h2>{roleLabelMap[role]}登录 / 注册</h2>
-              <p>输入邮箱和密码。忘记密码时，只需要填写邮箱并发送重置邮件。</p>
+              <p>开放注册。首次登录前，请打开邮件确认邮箱。</p>
             </div>
 
             <div className="field-block">
@@ -392,11 +392,10 @@ function LoginForm() {
               </button>
             </div>
 
-            <div className="support-copy">
-              <span>当前入口：</span>
-              <strong>{roleLabelMap[role]}</strong>
-              <span>{navigating ? " · 正在跳转" : submitting ? " · 正在连接认证服务" : " · 可登录或注册"}</span>
-            </div>
+            <p className="support-copy">
+              注册前请阅读 <Link href="/beta#rules">使用约定与隐私说明</Link>
+              {" · "}<Link href="/beta">无法登录？反馈问题</Link>
+            </p>
 
             {message && (
               <p

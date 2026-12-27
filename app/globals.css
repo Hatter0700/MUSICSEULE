@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+.admin-feedback { background: var(--bg-soft); padding: 20px; border: 1px solid var(--border-soft); border-radius: 14px; }
+.admin-feedback summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.admin-feedback article { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--border-soft); }
+.admin-feedback p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
+.admin-feedback time { display: block; font-size: 13px; color: var(--text-muted); }
+
 :root {
   color-scheme: dark;
   --bg: #101314;

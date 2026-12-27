@@ -55,6 +55,24 @@ test("PostgreSQL access rules, event ingestion and ranking", async t => {
     }
   });
 
+  await t.test("feedback is private and limited, including anonymous submissions", async () => {
+    const send = "select public.submit_beta_feedback('sample',null,'bug','example',null)";
+    for (const role of ["anon","authenticated"]) {
+      await as(role, fan);
+      await denied("select * from public.beta_feedback");
+      await denied("insert into public.beta_feedback(category,message) values ('bug','example')");
+      await denied(send);
+    }
+    await as("service_role");
+    await run(send);
+    await run(send);
+    await denied(send);
+    for (let i=0; i<10; i++) await run(send.replace("sample","guest"+i));
+    await denied(send.replace("sample","one-more"));
+    assert.equal(await value("select count(*)::int from public.beta_feedback"),12);
+    await as();
+  });
+
   await t.test("listener registration, explicit activation and restricted uploads", async () => {
     await as("authenticated", fan);
     await denied(`insert into public.profiles(user_id,role) values ('${fan}','artist')`);
