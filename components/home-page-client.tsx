@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, Radio, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, Radio, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { DiscoveryWave } from "@/components/discovery-wave";
 import { TrackArtwork } from "@/components/track-artwork";
 import { TrackCard } from "@/components/track-card";
@@ -17,13 +17,49 @@ import { normalizeSearch, matchesTrack } from "@/utils/search";
 import { loginHref } from "@/utils/navigation";
 import { loadStats } from "@/utils/load-stats";
 import type { TrackStats } from "@/utils/track-stats";
-import { explorationPositions, factors, modes, rankTracks, tunings, type Tuning } from "@/utils/discovery";
+import {
+  adjustWeights, explorationPositions, factors, modes, rankTracks, readWeights, tunings,
+  type Tuning, type Weights,
+} from "@/utils/discovery";
 import styles from "./home-page.module.css";
 
 type Song = TrackRecord & { signals?: TrackRecommendationScoreRecord; stats?: TrackStats };
 const preference = "musicseule:tuning:v1";
+const customPreference = "musicseule:weights:v1";
 
-function TuneControls({ mode, tune }: { mode: Tuning; tune: (mode: Tuning) => void }) {
+function CustomWeights({ weights, change }: { weights: Weights; change: (next: Weights) => void }) {
+  // Keep the ratios from the start of a gesture, including when the thumb reaches 100%.
+  const baseline = useRef<{ index: number; weights: Weights } | null>(null);
+  return (
+    <div className={styles.editor} role="group" aria-label="定制推荐权重">
+      {factors.map((factor, i) => (
+        <label className={styles.slider} key={factor}>
+          <span>{factor}</span>
+          <input type="range" min="0" max="100" step="1" value={weights[i]}
+            aria-label={factor} aria-valuetext={weights[i] + "%"}
+            style={{ "--fill": weights[i] + "%" } as CSSProperties}
+            onBlur={() => { baseline.current = null; }}
+            onChange={event => {
+              if (baseline.current?.index !== i) baseline.current = { index: i, weights };
+              change(adjustWeights(baseline.current.weights, i, event.currentTarget.valueAsNumber));
+            }} />
+          <b>{weights[i]}%</b>
+        </label>
+      ))}
+      <div className={styles.editorFooter}>
+        <span>合计 {weights.reduce((a, b) => a + b, 0)}%</span>
+        <button type="button" className={styles.reset} onClick={() => {
+          baseline.current = null;
+          change(tunings.balanced.weights);
+        }}><RotateCcw size={14} />恢复综合权重</button>
+      </div>
+    </div>
+  );
+}
+
+function TuneControls({ mode, tune, weights, change }: {
+  mode: Tuning; tune: (mode: Tuning) => void; weights: Weights; change: (next: Weights) => void;
+}) {
   return (
     <div className={styles.controls}>
       <div className={styles.buttons} role="group" aria-label="首页调频">
@@ -33,9 +69,10 @@ function TuneControls({ mode, tune }: { mode: Tuning; tune: (mode: Tuning) => vo
         ))}
       </div>
       <p aria-live="polite">{tunings[mode].hint}</p>
+      {mode === "custom" && <CustomWeights weights={weights} change={change} />}
       <details className={styles.formula}>
-        <summary><SlidersHorizontal size={15} />排序规则</summary>
-        <ul>
+        <summary><SlidersHorizontal size={15} />{mode === "custom" ? "探索位规则" : "排序规则"}</summary>
+        {mode !== "custom" && <ul>
           {factors.map((factor, i) => (
             <li key={factor}>
               <span>{factor}</span>
@@ -43,7 +80,7 @@ function TuneControls({ mode, tune }: { mode: Tuning; tune: (mode: Tuning) => vo
               <b>{tunings[mode].weights[i]}%</b>
             </li>
           ))}
-        </ul>
+        </ul>}
         <p>前 20 首尽量让同一音乐人最多出现两次。第 {explorationPositions.join("、")} 位优先留给曝光较少的作品。候选中曝光相同的作品每日轮换。</p>
       </details>
     </div>
@@ -59,6 +96,7 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
   const [reload, setReload] = useState(0);
   const [day, setDay] = useState(0);
   const [mode, setMode] = useState<Tuning>("balanced");
+  const [custom, setCustom] = useState<Weights | null>(null);
   const [selection, setSelection] = useState(0);
   const keyword = normalizeSearch(initialKeyword);
   const artist = normalizeSearch(initialArtistId);
@@ -82,7 +120,9 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
       setDay(Math.floor(Date.now() / 86400000));
       try {
         const saved = localStorage.getItem(preference);
-        setMode(modes.find(value => value === saved) ?? "balanced");
+        const weights = readWeights(localStorage.getItem(customPreference));
+        setCustom(weights);
+        setMode(modes.find(value => value === saved && (value !== "custom" || weights)) ?? "balanced");
       } catch { /* Use the default tuning if storage is unavailable. */ }
       setLoading(false);
     }
@@ -92,9 +132,11 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
     return () => { canceled = true; };
   }, [reload]);
 
+  const weights = custom ?? tunings[mode].weights;
+  const ranking = mode === "custom" ? weights : mode;
   const list = useMemo(() => rankTracks(
-    tracks.filter(track => matchesTrack(track, keyword, artist)), mode, day, searching
-  ), [tracks, keyword, artist, mode, day, searching]);
+    tracks.filter(track => matchesTrack(track, keyword, artist)), ranking, day, searching
+  ), [tracks, keyword, artist, ranking, day, searching]);
   const featuredCount = Math.min(list.length, 3);
   const featured = searching ? null : list[selection] ?? list[0];
   const playing = sameTrack(featured, player.track) && player.playing;
@@ -103,7 +145,13 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
 
   useImpressions(searching ? "search" : "home", !loading && viewer !== undefined, list, featured?.id);
 
+  function changeWeights(next: Weights) {
+    setCustom(next);
+    setSelection(0);
+    try { localStorage.setItem(customPreference, JSON.stringify(next)); } catch { /* Current page only. */ }
+  }
   function tune(value: Tuning) {
+    if (value === "custom" && !custom) changeWeights(tunings[mode].weights);
     setMode(value);
     setSelection(0);
     try { localStorage.setItem(preference, value); } catch { /* Current page only. */ }
@@ -163,7 +211,7 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
               </div>
             </div>
           </div>
-          <TuneControls mode={mode} tune={tune} />
+          <TuneControls mode={mode} tune={tune} weights={weights} change={changeWeights} />
         </section>
       )}
 

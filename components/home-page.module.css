@@ -77,9 +77,56 @@
   padding: clamp(20px, 2.2vw, 32px);
 }
 .controls p { margin: 0; font-size: 14px; line-height: 1.7; color: #b3bfbd; }
-.buttons { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
-.preset { border-radius: 9px; font-size: 14px; font-weight: 600; }
+.buttons { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
+.preset { border-radius: 9px; padding: 0; font-size: 14px; font-weight: 600; }
 .preset[aria-pressed=true] { border-color: var(--station); color: var(--station); background: color-mix(in srgb,var(--station) 12%,transparent); }
+.editor { display: grid; gap: 2px; }
+.slider {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr) 3.2em;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.slider b { text-align: right; font-variant-numeric: tabular-nums; }
+.slider input {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--station);
+  cursor: pointer;
+  touch-action: pan-y;
+  --track: linear-gradient(to right, currentColor var(--fill), #ffffff21 var(--fill));
+}
+.slider input::-webkit-slider-runnable-track { height: 5px; background: var(--track); border-radius: 4px; }
+.slider input::-moz-range-track { height: 5px; background: var(--track); border-radius: 4px; }
+.slider input::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -5px;
+  width: 15px;
+  height: 15px;
+  background: var(--station);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #191d23;
+}
+.slider input::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  background: var(--station);
+  border: none;
+  border-radius: 50%;
+}
+.slider input:focus-visible { outline: 2px solid var(--station); outline-offset: 2px; }
+.editorFooter, .reset { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.editorFooter { justify-content: space-between; color: var(--text-muted); margin-top: 6px; border-top: 1px solid var(--border-soft); padding-top: 6px; }
+.reset { background: none; border: 0; color: var(--station); padding: 0; min-height: 34px; cursor: pointer; }
+.reset:hover { text-decoration: underline; }
 .formula summary { color: var(--station); cursor: pointer; font-size: 13px; width: fit-content; }
 .formula summary::-webkit-details-marker { display: none; }
 .formula summary::after { content: "+"; font-size: 16px; }
@@ -90,6 +137,7 @@
 .formula li div, .formula li i { height: 4px; background: #ffffff14; border-radius: 8px; }
 .formula li i { display: block; background: var(--station); }
 .formula p { font-size: 12px; }
+.editor + .formula p { margin-top: 8px; }
 .heading { margin: 34px 0 18px; gap: 13px; }
 .heading h2 { font-size: 23px; }
 .heading span, .filters { color: var(--text-muted); font-size: 14px; }
@@ -114,6 +162,7 @@
   .feature { padding: 16px; grid-template-columns: 31% minmax(0,1fr); gap: 14px; }
   .controls { padding: 14px; }
   .controls p { font-size: 13px; }
+  .slider input { height: 38px; }
   .grid { grid-template-columns: minmax(0,1fr); }
   .heading { margin-top: 24px; }
   .featureText h2 { font-size: 23px; margin: 6px 0 2px; }

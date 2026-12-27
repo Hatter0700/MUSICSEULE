@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankTracks, tunings, modes, score } from "../utils/discovery.ts";
+import { adjustWeights, readWeights, rankTracks, tunings, modes, score } from "../utils/discovery.ts";
 import { trackStats, summarize } from "../utils/track-stats.ts";
 
 function item(id, changes = {}) {
@@ -29,6 +29,37 @@ test("balanced uses the database, tuning weights sum to 100 and prioritize diffe
     assert.equal(first.id,id);
     assert.ok(first.reason.length);
   }
+});
+
+test("custom sliders preserve the selected percent and allocate exactly 100 even at the boundaries", () => {
+  const base = tunings.fresh.weights;
+  for (const weights of [base, [0,0,0,100,0], [1,1,1,1,96]]) {
+    for (let index = 0; index < 5; index++) {
+      for (let value = 0; value <= 100; value++) {
+        const next = adjustWeights(weights,index,value);
+        assert.equal(next[index],value);
+        assert.deepEqual(readWeights(JSON.stringify(next)),next);
+      }
+    }
+  }
+  assert.deepEqual(adjustWeights([100,0,0,0,0],0,20),[20,20,20,20,20]);
+  assert.deepEqual(adjustWeights(base,3,10),[40,20,20,10,10]);
+  assert.deepEqual(base,[20,10,10,55,5]);
+  for (const input of [null,"","{","null","{}","[100]","[20,20,20,20,21]","[110,-10,0,0,0]",
+    "[0,1.5,98.5,0,0]", '[0,0,0,0,"100"]']) assert.equal(readWeights(input),null);
+});
+
+test("custom percentages change recommendations and explanations while search keeps its order", () => {
+  const tracks = [item(1,{rating_count:4,average_score:9,bayesian_quality_score:9}),
+    item(2,{freshness_score:10}),item(3,{engagement_score:9,unique_listener_count:18})];
+  const weights = [0,100,0,0,0];
+  const top = rankTracks(tracks,weights,0)[0];
+  assert.equal(top.id,3);
+  assert.equal(top.rankScore,9);
+  assert.match(top.reason,/18 人完整听过/);
+  assert.equal(rankTracks(tracks,weights,0,true)[0].id,1);
+  assert.equal(rankTracks(tracks,[0,0,0,100,0],0)[0].id,2);
+  assert.deepEqual(rankTracks(tracks,[45,20,15,10,10],0),rankTracks(tracks,"balanced",0));
 });
 
 test("fixed slots promote the lower quartile even with low base rank, no duplicates, ties rotate daily", () => {
