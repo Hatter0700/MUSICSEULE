@@ -67,7 +67,10 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       }, 0);
     });
 
+    const artistEnabled = () => setViewer(value => value && { ...value, role: "artist" });
+    window.addEventListener("musicseule:artist-enabled", artistEnabled);
     return () => {
+      window.removeEventListener("musicseule:artist-enabled", artistEnabled);
       revision++;
       subscription.unsubscribe();
     };

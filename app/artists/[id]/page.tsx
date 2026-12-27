@@ -211,6 +211,7 @@ export default function ArtistPage({
               <div className="tracks-grid">
                 {artistTracks.map((track, index) => (
                   <TrackCard
+                    track={track} queue={artistTracks}
                     key={track.id}
                     artistName={track.artist_name}
                     badges={[

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
+import { silence } from "./silence.mjs";
 import { chromium } from "playwright-core";
 
 const port = 31872;
@@ -10,7 +11,7 @@ const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "star
   windowsHide: true, stdio: "inherit",
 });
 const tracks = Array.from({ length: 24 }, (_, i) => ({
-  id: i+1, title: "Track " + (i+1), artist_name: "Artist", audio_version: 2,
+  id: i+1, title: "Track " + (i+1), artist_name: i === 0 ? "Moon 乐队" : "Artist", audio_version: 2,
   audio_url: "mock", status: "published", created_by: "artist-" + i,
   created_at: new Date(Date.UTC(2026,0,24-i)).toISOString(),
 }));
@@ -32,10 +33,22 @@ try {
     const url = new URL(req.url());
     if (url.pathname.startsWith("/rest/v1/")) {
       const name = url.pathname.split("/").pop();
-      const json = name === "tracks" ? (url.searchParams.get("id") === "eq.1" ? tracks[0] : url.searchParams.has("id") ? [] : tracks) : [];
+      const id = url.searchParams.get("id") ?? "";
+      let json = [];
+      if (name === "tracks") {
+        if (id.startsWith("eq.")) json = tracks.find(t => t.id === Number(id.slice(3))) ?? null;
+        else if (id.startsWith("in.")) json = tracks.filter(t => id.slice(4, -1).split(",").includes(String(t.id)));
+        else json = id ? [] : tracks;
+      }
       return route.fulfill({ json, headers: { "Access-Control-Allow-Origin": "*" } });
     }
-    if (url.origin !== origin || url.pathname.startsWith("/api/media/")) return route.abort();
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith("/api/media/")) {
+      const body = silence(30);
+      const start = Number(req.headers().range?.match(/bytes=(\d+)/)?.[1] ?? 0);
+      return route.fulfill({ status: 206, body: body.subarray(start), contentType: "audio/wav",
+        headers: { "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${body.length-1}/${body.length}` } });
+    }
     if (url.pathname === "/api/signals") {
       const payload = req.postDataJSON();
       signals.push(payload);
@@ -60,10 +73,76 @@ try {
   assert.ok(seen().length < 24);
   console.log("PASS homepage visibility, dwell time and batching");
 
-  await page.goto(origin + "/tracks/1");
-  const audio = page.locator(".track-player-audio");
-  await audio.waitFor({ state: "attached" });
+  const audio = page.locator("audio");
+  const bar = page.getByRole("complementary", { name: "全局播放器" });
+  const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+  const playing = async id => page.waitForFunction(id => {
+    const el = document.querySelector("audio");
+    return el?.src.includes("/" + id + "/audio?") && !el.paused && el.currentTime > 0.05;
+  }, id);
+  const order = await cards.evaluateAll(nodes => nodes.map(n => Number(n.dataset.impression)));
+  await cards.first().locator(".music-track-play").click();
+  await playing(order[0]);
+  if (process.env.PLAYER_SCREENSHOTS) await page.screenshot({ path: ".local-archive/player-desktop.png" });
+  const first = await audio.elementHandle();
+  assert.equal(await audio.count(), 1);
+  await bar.getByRole("link").click();
+  await page.locator(".track-player-toggle").waitFor();
+  assert.ok(await first.evaluate(el => el === document.querySelector("audio") && !el.paused));
+  assert.equal(signals.filter(s => s.type === "start").length,1);
+  await button(bar, "下一首").click();
+  await playing(order[1]);
+  await button(bar, "上一首").click();
+  await playing(order[0]);
+  await audio.evaluate(el => { el.currentTime = 29.8; });
+  await playing(order[1]);
+  await button(bar, "暂停").click();
+  const progress = bar.getByLabel("全局播放进度");
+  await progress.click();
+  await page.waitForFunction(() => document.querySelector("audio")?.currentTime >= 14);
+  await bar.getByLabel("音量").fill("0.4");
+  await button(bar, "播放模式，顺序播放").click();
+  await button(bar, "打开播放队列").click();
+  const queue = page.getByRole("dialog", { name: "播放队列" });
+  await button(queue, "上移 Track " + order[1]).click();
+  assert.match(await queue.locator("li").first().innerText(), new RegExp("Track " + order[1]));
+  await button(queue, "移除 Track " + order[0]).click();
+  assert.equal(await queue.locator("li").count(), 23);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("audio")?.currentTime >= 14);
+  assert.ok(await audio.evaluate(el => el.paused && el.volume === 0.4));
+  await button(bar, "播放模式，列表循环").waitFor();
+  console.log("PASS one audio across navigation, next/previous, ended, seek, queue edits and paused restore");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await bar.getByLabel("音量").isVisible(), false);
+  if (process.env.PLAYER_SCREENSHOTS) await page.screenshot({ path: ".local-archive/player-mobile-queue.png" });
+  await button(page, "搜索歌曲或音乐人").click();
+  await page.locator("#global-keyword").fill("ｍＯＯＮ");
+  await page.locator("#global-keyword").press("Enter");
+  await page.waitForURL(/keyword=/);
+  await cards.first().waitFor();
+  assert.equal(await cards.count(), 1);
+  assert.equal(await cards.first().getAttribute("data-impression"), "1");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+  await button(bar, "打开播放队列").click();
+  assert.equal(await queue.getByLabel("音量").isVisible(), true);
+  if (process.env.PLAYER_SCREENSHOTS) await page.screenshot({ path: ".local-archive/player-dialog.png" });
+  await button(queue,"清空队列").click();
+  await bar.waitFor({state:"detached"});
+  await cards.first().locator(".music-track-add").click();
+  await bar.waitFor();
+  assert.equal(await audio.evaluate(el => el.paused), true);
+  await cards.first().locator(".music-track-play").click();
+  await playing(1);
+  await bar.getByRole("link").click();
+  await page.locator(".track-player-toggle").waitFor();
+  assert.ok(await page.locator('a[href="/login?next=%2Ftracks%2F1"]').count() > 0);
   assert.equal(await audio.getAttribute("src"), "/api/media/1/audio?v=2");
+  if (process.env.PLAYER_SCREENSHOTS) await page.screenshot({ path: ".local-archive/player-mobile.png" });
+  await button(bar,"暂停").click();
+  console.log("PASS mobile artist search, clear, append and login return link");
   await audio.evaluate(el => {
     Object.defineProperty(el, "played", { value: { length: 1, start: () => 98, end: () => 100 } });
     el.dispatchEvent(new Event("playing"));
@@ -71,7 +150,7 @@ try {
   });
   await wait(500);
   assert.ok(signals.some(s => s.type === "start" && s.id === 1 && s.version === 2));
-  assert.deepEqual(signals.find(s => s.type === "progress")?.ranges, [[98000,100000]]);
+  assert.deepEqual(signals.filter(s => s.type === "progress").at(-1)?.ranges, [[98000,100000]]);
   assert.equal(await page.locator("#track-score-input").count(),0);
   console.log("PASS player forwards only played intervals and guest cannot rate");
 

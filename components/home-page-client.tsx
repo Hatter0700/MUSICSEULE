@@ -1,4 +1,6 @@
 "use client";
+import { matchesTrack, normalizeSearch } from "@/utils/search";
+import { loginHref } from "@/utils/navigation";
 
 import { coverSrc } from "@/utils/media";
 import Image from "next/image";
@@ -8,6 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CoverPlaceholder } from "@/components/cover-placeholder";
 import { StatusTag } from "@/components/status-tag";
 import { useImpressions } from "@/components/use-impressions";
+import { usePlayer } from "@/components/player-provider";
+import { sameTrack } from "@/utils/queue";
 import { TrackCard } from "@/components/track-card";
 import { ArrowDown, Upload } from "lucide-react";
 import { useViewer } from "@/components/viewer-provider";
@@ -415,17 +419,12 @@ export function HomePageClient({
     void loadTracks();
   }, [supabase]);
 
-  const keyword = initialKeyword.trim().toLowerCase();
-  const artistId = initialArtistId.trim().toLowerCase();
+  const keyword = normalizeSearch(initialKeyword);
+  const artistId = normalizeSearch(initialArtistId);
   const hasActiveFilters = Boolean(initialKeyword || initialArtistId);
 
   const filteredTracks = useMemo(() => {
-    const matchedTracks = tracks.filter((track) => {
-      const matchesKeyword = keyword ? track.title.toLowerCase().includes(keyword) : true;
-      const matchesArtistId = artistId ? track.created_by.toLowerCase().includes(artistId) : true;
-
-      return matchesKeyword && matchesArtistId;
-    });
+    const matchedTracks = tracks.filter(track => matchesTrack(track, keyword, artistId));
 
     const sortedTracks = [...matchedTracks].sort((left, right) => {
       if (right.recommendationScore !== left.recommendationScore) {
@@ -470,6 +469,8 @@ export function HomePageClient({
     featuredTracks.find((track) => track.id === selectedFeaturedId) ?? featuredTracks[0] ?? null;
 
   useImpressions(hasActiveFilters ? "search" : "home", !loadingTracks && !loadingViewer, filteredTracks, featuredTrack?.id);
+  const player = usePlayer();
+  const previewPlaying = sameTrack(player.track, featuredTrack) && player.playing;
   const trackCountLabel = loadingTracks ? "--" : String(filteredTracks.length).padStart(2, "0");
   const artistCountLabel = loadingTracks
     ? "--"
@@ -543,7 +544,7 @@ export function HomePageClient({
                 <Link href="#tracks" className="btn btn-primary">
                   探索作品 <ArrowDown size={18} />
                 </Link>
-                <Link href={viewer ? "/upload" : "/login"} className="btn btn-ghost">
+                <Link href={viewer ? "/upload" : loginHref("/upload")} className="btn btn-ghost">
                   {viewer?.role === "artist" ? <><Upload size={18} />上传音乐</> : viewer ? "开通音乐人" : "加入 MUSICSEULE"}
                 </Link>
                 {viewer?.isAdmin && (
@@ -584,8 +585,8 @@ export function HomePageClient({
                 <>
                   <p className="rail-title">筛选正在重排作品池</p>
                   <div className="filter-chip-list">
-                    <span>{initialKeyword ? `歌曲名：${initialKeyword}` : "歌曲名：全部"}</span>
-                    <span>{initialArtistId ? `音乐人 ID：${initialArtistId}` : "音乐人 ID：全部"}</span>
+                    <span>{initialKeyword ? `关键词：${initialKeyword}` : "关键词：全部"}</span>
+                    <span>{initialArtistId ? `音乐人名：${initialArtistId}` : "音乐人名：全部"}</span>
                   </div>
                   <Link href="/" className="filter-reset-link btn btn-secondary">
                     清除筛选
@@ -657,9 +658,10 @@ export function HomePageClient({
                     </div>
                     <h2>{featuredTrack.title}</h2>
                     <p>{featuredTrack.description || "这首歌已经进入首页精选区，正在等待更多用户听见它。"}</p>
-                    <div className="preview-player" aria-label="精选歌曲预览">
+                    <button className="preview-player" onClick={() => player.playTrack(featuredTrack, filteredTracks)}
+                      aria-label={previewPlaying ? "暂停精选歌曲" : "播放精选歌曲"}>
                       <span className="preview-play" aria-hidden="true">
-                        ▶
+                        {previewPlaying ? "Ⅱ" : "▶"}
                       </span>
                       <span className="preview-wave" aria-hidden="true">
                         <i />
@@ -668,8 +670,8 @@ export function HomePageClient({
                         <i />
                         <i />
                       </span>
-                      <span className="preview-meta">Featured Track</span>
-                    </div>
+                      <span className="preview-meta">{previewPlaying ? "正在播放" : "播放精选"}</span>
+                    </button>
                     <Link href={`/tracks/${featuredTrack.id}`} className="btn btn-secondary">
                       查看详情
                     </Link>
@@ -723,7 +725,7 @@ export function HomePageClient({
               <p className="section-label">FOR CREATORS AND LISTENERS</p>
               <h2 className="section-title">发布、发现和反馈，被放进同一个清晰流程。</h2>
             </div>
-            <Link href={viewer ? "/upload" : "/login"} className="btn btn-ghost">
+            <Link href={viewer ? "/upload" : loginHref("/upload")} className="btn btn-ghost">
               {viewer?.role === "artist" ? "进入上传工作台" : viewer ? "开通音乐人" : "加入 MUSICSEULE"}
             </Link>
           </div>
@@ -795,7 +797,7 @@ export function HomePageClient({
                 <Link href="/" className="btn btn-secondary">
                   返回全部作品
                 </Link>
-                <Link href={viewer ? "/upload" : "/login"} className="btn btn-ghost">
+                <Link href={viewer ? "/upload" : loginHref("/upload")} className="btn btn-ghost">
                   {viewer?.role === "artist" ? "上传新作品" : viewer ? "开通音乐人" : "登录后发布作品"}
                 </Link>
               </div>
@@ -804,6 +806,7 @@ export function HomePageClient({
             <div className="tracks-grid">
               {filteredTracks.map((track, index) => (
                 <TrackCard
+                  track={track} queue={filteredTracks}
                   key={track.id}
                   impressionId={track.id}
                   artistHref={`/artists/${track.created_by}`}
@@ -842,7 +845,7 @@ export function HomePageClient({
             <Link href="#tracks" className="btn btn-secondary">
               探索作品
             </Link>
-            <Link href={viewer ? "/upload" : "/login"} className="btn btn-primary">
+            <Link href={viewer ? "/upload" : loginHref("/upload")} className="btn btn-primary">
               {viewer?.role === "artist" ? "上传音乐" : "开始发布"}
             </Link>
           </div>
@@ -1164,6 +1167,8 @@ export function HomePageClient({
         }
 
         .preview-player {
+          width: 100%;
+          cursor: pointer;
           display: grid;
           grid-template-columns: 42px 1fr auto;
           align-items: center;

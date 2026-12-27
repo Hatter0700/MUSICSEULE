@@ -1,9 +1,9 @@
 "use client";
 
-import { audioSrc, coverSrc } from "@/utils/media";
+import { coverSrc } from "@/utils/media";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoverPlaceholder } from "@/components/cover-placeholder";
 import {
   EditIcon,
@@ -18,7 +18,9 @@ import {
   TrashIcon,
 } from "@/components/player-icons";
 import { StatusTag } from "@/components/status-tag";
-import { usePlayback } from "@/components/use-playback";
+import { loginHref } from "@/utils/navigation";
+import { usePlaylistPlayer } from "@/components/player-provider";
+import { modeLabels } from "@/utils/queue";
 import { getSafeUser } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
 import type {
@@ -27,7 +29,6 @@ import type {
   TrackRecord,
 } from "@/utils/supabase/config";
 
-type PlayMode = "sequence" | "repeat-one" | "shuffle";
 
 type PlaylistTrackItem = PlaylistTrackWithTrack & {
   tracks: TrackRecord;
@@ -36,12 +37,6 @@ type PlaylistTrackItem = PlaylistTrackWithTrack & {
 type SupabaseLikeError = {
   code?: string;
   message?: string;
-};
-
-const modeLabels: Record<PlayMode, string> = {
-  sequence: "顺序播放",
-  "repeat-one": "单曲循环",
-  shuffle: "随机播放",
 };
 
 function normalizePlaylistItems(items: PlaylistTrackWithTrack[]) {
@@ -54,7 +49,6 @@ function isDuplicatePlaylistTrackError(error: SupabaseLikeError | null) {
 
 export default function PlaylistsPage() {
   const [supabase] = useState(() => createClient());
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("正在读取你的歌单...");
@@ -65,12 +59,12 @@ export default function PlaylistsPage() {
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [renameValue, setRenameValue] = useState("");
   const [trackFilter, setTrackFilter] = useState("");
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [playMode, setPlayMode] = useState<PlayMode>("sequence");
-  const [isPlaying, setIsPlaying] = useState(false);
   const [acting, setActing] = useState(false);
 
   const selectedPlaylist = playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
+  const {
+    currentIndex, playMode, setPlayMode, isPlaying, playAt, playNext, playPrevious, togglePlayback,
+  } = usePlaylistPlayer(playlistItems);
   const currentItem = playlistItems[currentIndex] ?? null;
 
   const filteredTracks = useMemo(() => {
@@ -111,8 +105,6 @@ export default function PlaylistsPage() {
 
       const nextItems = normalizePlaylistItems((data ?? []) as unknown as PlaylistTrackWithTrack[]);
       setPlaylistItems(nextItems);
-      setCurrentIndex(0);
-      setIsPlaying(false);
     },
     [supabase]
   );
@@ -142,7 +134,6 @@ export default function PlaylistsPage() {
         await loadPlaylistItems(nextSelected);
       } else {
         setPlaylistItems([]);
-        setCurrentIndex(0);
       }
     },
     [loadPlaylistItems, supabase]
@@ -199,18 +190,6 @@ export default function PlaylistsPage() {
 
     void loadInitialData();
   }, [loadPlaylists, supabase]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-
-    if (!audio || !currentItem) {
-      return;
-    }
-
-    if (isPlaying) {
-      void audio.play().catch(() => setIsPlaying(false));
-    }
-  }, [currentItem, isPlaying]);
 
   const createPlaylist = async () => {
     if (!viewerId || !newPlaylistName.trim()) {
@@ -320,10 +299,7 @@ export default function PlaylistsPage() {
       return;
     }
 
-    const removeIndex = playlistItems.findIndex((item) => item.id === playlistTrackId);
     const nextItems = playlistItems.filter((item) => item.id !== playlistTrackId);
-    const shouldKeepPlaying = isPlaying && removeIndex !== currentIndex && nextItems.length > 0;
-    const nextIndex = Math.min(currentIndex, Math.max(nextItems.length - 1, 0));
 
     setActing(true);
     const { error } = await supabase.from("playlist_tracks").delete().eq("id", playlistTrackId);
@@ -344,8 +320,6 @@ export default function PlaylistsPage() {
     }
 
     setPlaylistItems(nextItems);
-    setCurrentIndex(nextIndex);
-    setIsPlaying(shouldKeepPlaying);
     setMessage("歌曲已从歌单移除。");
   };
 
@@ -359,15 +333,7 @@ export default function PlaylistsPage() {
     const reorderedItems = [...playlistItems];
     const [current] = reorderedItems.splice(index, 1);
     reorderedItems.splice(targetIndex, 0, current);
-    const nextCurrentIndex =
-      currentIndex === index
-        ? targetIndex
-        : currentIndex === targetIndex
-          ? index
-          : currentIndex;
-
     setPlaylistItems(reorderedItems);
-    setCurrentIndex(nextCurrentIndex);
     setActing(true);
 
     const syncError = await syncPlaylistPositions(reorderedItems);
@@ -380,79 +346,6 @@ export default function PlaylistsPage() {
     }
 
     setMessage("歌单顺序已保存。");
-  };
-
-  const finishReport = usePlayback(audioRef, loading ? null : currentItem?.tracks ?? null, (_, result) => {
-    if (!result) setMessage("暂时无法验证这次聆听，请刷新后重试。");
-  });
-
-  const playAt = (index: number) => {
-    if (!playlistItems[index]) {
-      return;
-    }
-
-    setCurrentIndex(index);
-    setIsPlaying(true);
-  };
-
-  const playNext = () => {
-    if (playlistItems.length === 0) {
-      return;
-    }
-
-    if (playMode === "shuffle" && playlistItems.length > 1) {
-      let nextIndex = Math.floor(Math.random() * playlistItems.length);
-      if (nextIndex === currentIndex) {
-        nextIndex = (nextIndex + 1) % playlistItems.length;
-      }
-      playAt(nextIndex);
-      return;
-    }
-
-    playAt((currentIndex + 1) % playlistItems.length);
-  };
-
-  const playPrevious = () => {
-    if (playlistItems.length === 0) {
-      return;
-    }
-
-    playAt((currentIndex - 1 + playlistItems.length) % playlistItems.length);
-  };
-
-  const togglePlayback = () => {
-    const audio = audioRef.current;
-
-    if (!audio || !currentItem) {
-      return;
-    }
-
-    if (isPlaying) {
-      audio.pause();
-      setIsPlaying(false);
-      return;
-    }
-
-    void audio.play().then(() => setIsPlaying(true));
-  };
-
-  const handleEnded = async () => {
-    if (!currentItem) {
-      return;
-    }
-
-    await finishReport();
-
-    if (playMode === "repeat-one") {
-      const audio = audioRef.current;
-      if (audio) {
-        audio.currentTime = 0;
-        await audio.play();
-      }
-      return;
-    }
-
-    playNext();
   };
 
   if (loading) {
@@ -474,7 +367,7 @@ export default function PlaylistsPage() {
           <p className="eyebrow">PLAYLISTS</p>
           <h1>请先登录</h1>
           <p>{message}</p>
-          <Link href="/login" className="primary-link">
+          <Link href={loginHref("/playlists")} className="primary-link">
             登录 / 注册
           </Link>
         </section>
@@ -609,8 +502,6 @@ export default function PlaylistsPage() {
                     </div>
                   </div>
 
-                  <audio ref={audioRef} onEnded={handleEnded}
-                    src={currentItem ? audioSrc(currentItem.tracks) : undefined} />
 
                   <div className="controls">
                     <button type="button" onClick={playPrevious} disabled={playlistItems.length === 0} aria-label="上一首">

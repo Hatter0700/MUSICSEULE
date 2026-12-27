@@ -1,4 +1,5 @@
 "use client";
+import { loginHref } from "@/utils/navigation";
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -14,13 +15,14 @@ export function SiteSearch() {
   return (
     <Header
       key={pathname + "?" + params.toString()}
+      path={pathname + "?" + params.toString()}
       keyword={params.get("keyword") ?? ""}
       artistId={params.get("artistId") ?? ""}
     />
   );
 }
 
-function Header({ keyword, artistId }: { keyword: string; artistId: string }) {
+function Header({ path, keyword, artistId }: { path: string; keyword: string; artistId: string }) {
   const router = useRouter();
   const viewer = useViewer();
   const [title, setTitle] = useState(keyword);
@@ -105,7 +107,7 @@ function Header({ keyword, artistId }: { keyword: string; artistId: string }) {
           <span className="brand-strokes" aria-hidden="true" />
           MUSICSEULE
         </Link>
-        <button type="button" ref={searchButton} aria-label="搜索歌曲" aria-expanded={searching}
+        <button type="button" ref={searchButton} aria-label="搜索歌曲或音乐人" aria-expanded={searching}
           aria-controls="site-search" className={styles.mobileSearch} data-active={!!(keyword || artistId)}
           onClick={() => setPanel(searching ? null : "search")}>
           {searching ? <X /> : <Search />}
@@ -114,10 +116,10 @@ function Header({ keyword, artistId }: { keyword: string; artistId: string }) {
           data-open={searching} onFocus={() => { if (panel === "account") setPanel(null); }}>
           <div className={styles.field}>
             <button type="submit" aria-label="提交搜索" title="搜索" className={styles.icon}><Search /></button>
-            <input id="global-keyword" aria-label="歌曲名" placeholder="搜索歌曲" ref={titleInput}
+            <input id="global-keyword" aria-label="关键词" placeholder="搜索歌曲或音乐人" ref={titleInput}
               value={title} onChange={(e) => setTitle(e.target.value)} autoComplete="off" />
             {(title || keyword) && (
-              <button type="button" className={styles.icon} aria-label="清除歌曲名" title="清除歌曲名"
+              <button type="button" className={styles.icon} aria-label="清除关键词" title="清除关键词"
                 onClick={() => {
                   setTitle("");
                   if (keyword) search("", artistId);
@@ -125,19 +127,19 @@ function Header({ keyword, artistId }: { keyword: string; artistId: string }) {
                 }}><X size={16} /></button>
             )}
             <button type="button" className={styles.icon} ref={filterButton}
-              aria-label="按音乐人 ID 筛选" title="按音乐人 ID 筛选" aria-expanded={panel === "filter"}
+              aria-label="按音乐人名 筛选" title="按音乐人名 筛选" aria-expanded={panel === "filter"}
               aria-controls="artist-filter" data-active={!!artist.trim()}
               onClick={() => setPanel(panel === "filter" ? "search" : "filter")}>
               <SlidersHorizontal />
             </button>
           </div>
           <div id="artist-filter" className={styles.filter} hidden={panel !== "filter"}>
-            <label htmlFor="global-artist-id">音乐人 ID</label>
+            <label htmlFor="global-artist-id">音乐人名</label>
             <div className={styles.field}>
-              <input id="global-artist-id" placeholder="输入音乐人 ID" autoComplete="off"
+              <input id="global-artist-id" placeholder="输入音乐人名" autoComplete="off"
                 ref={artistInput} value={artist} onChange={(e) => setArtist(e.target.value)} />
               {(artist || artistId) && (
-                <button type="button" className={styles.icon} aria-label="清除音乐人 ID" title="清除音乐人 ID"
+                <button type="button" className={styles.icon} aria-label="清除音乐人名" title="清除音乐人名"
                   onClick={() => {
                     setArtist("");
                     if (artistId) search(keyword, "");
@@ -188,7 +190,7 @@ function Header({ keyword, artistId }: { keyword: string; artistId: string }) {
             </div>
           </div>
         ) : (
-          <Link href="/login" className={styles.login + " btn btn-primary"}>登录<span> / 注册</span></Link>
+          <Link href={loginHref(path)} className={styles.login + " btn btn-primary"}>登录<span> / 注册</span></Link>
         )}
       </nav>
     </header>

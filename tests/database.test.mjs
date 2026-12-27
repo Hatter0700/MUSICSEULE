@@ -43,7 +43,17 @@ test("PostgreSQL access rules, event ingestion and ranking", async t => {
       '{"mimetype":"${type}","size":${size}}')`;
   await run(bootstrap);
   await run(schema());
+  // Simulate default hosted grants before replaying the snapshot.
+  await run("grant all on track_play_stats, track_recommendation_scores to anon, authenticated");
   await run(schema());
+  await t.test("public stats expose read-only aggregates", async () => {
+    for (const role of ["anon", "authenticated"]) {
+      for (const view of ["track_play_stats", "track_recommendation_scores"]) {
+        assert.equal(await value(`select has_table_privilege('${role}','${view}','select')`), true);
+        assert.equal(await value(`select has_table_privilege('${role}','${view}','insert,update,delete')`), false);
+      }
+    }
+  });
 
   await t.test("listener registration, explicit activation and restricted uploads", async () => {
     await as("authenticated", fan);

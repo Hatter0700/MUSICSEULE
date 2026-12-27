@@ -1,4 +1,5 @@
 "use client";
+import { loginHref } from "@/utils/navigation";
 
 import { coverSrc } from "@/utils/media";
 import Image from "next/image";
@@ -63,7 +64,7 @@ export default function MyTracksPage() {
       if (!user) {
         setMessage("你还没有登录，正在返回登录页...");
         setLoading(false);
-        router.replace("/login");
+        router.replace(loginHref("/my-tracks"));
         return;
       }
 
@@ -323,7 +324,7 @@ export default function MyTracksPage() {
       ? track.title.toLowerCase().includes(normalizedTitleFilter)
       : true;
     const matchesArtistId = normalizedArtistIdFilter
-      ? track.created_by.toLowerCase().includes(normalizedArtistIdFilter)
+      ? track.artist_name.toLowerCase().includes(normalizedArtistIdFilter)
       : true;
     const matchesStatus = statusFilter === "all" ? true : track.status === statusFilter;
 
@@ -405,14 +406,14 @@ export default function MyTracksPage() {
 
               <div className="filter-group">
                 <label className="field-label" htmlFor="my-track-artist-id-filter">
-                  音乐人 ID 搜索
+                  音乐人名搜索
                 </label>
                 <input
                   id="my-track-artist-id-filter"
                   type="text"
                   value={artistIdFilter}
                   onChange={(event) => setArtistIdFilter(event.target.value)}
-                  placeholder="搜索 created_by"
+                  placeholder="搜索音乐人名"
                   className="field-input"
                 />
               </div>

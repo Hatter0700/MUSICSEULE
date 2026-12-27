@@ -1,9 +1,13 @@
 import { HomePageClient } from "@/components/home-page-client";
 
 type HomeSearchParams = Promise<{
-  artistId?: string;
-  keyword?: string;
+  artistId?: string | string[];
+  keyword?: string | string[];
 }>;
+
+function first(value?: string | string[]) {
+  return (Array.isArray(value) ? value[0] : value) ?? "";
+}
 
 export default async function Home({
   searchParams,
@@ -14,8 +18,8 @@ export default async function Home({
 
   return (
     <HomePageClient
-      initialArtistId={params.artistId ?? ""}
-      initialKeyword={params.keyword ?? ""}
+      initialArtistId={first(params.artistId)}
+      initialKeyword={first(params.keyword)}
     />
   );
 }

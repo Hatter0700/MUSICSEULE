@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
 
 export type PlaybackResult = { effective: boolean; complete: boolean; eligible: boolean };
 type Source = { id: number; audio_version: number; status: string };
@@ -19,18 +19,23 @@ async function signal(payload: object) {
 export function usePlayback(
   ref: RefObject<HTMLAudioElement | null>,
   track: Source | null,
-  onResult: (id: number, result: PlaybackResult | null) => void
+  actor: string,
+  generation: number
 ) {
   const id = track?.id;
   const version = track?.audio_version;
   const published = track?.status === "published";
-  const notify = useEffectEvent(onResult);
+  const notify = useEffectEvent((id: number, audioVersion: number, user: string, result: PlaybackResult | null) => {
+    if (actor !== user) return;
+    window.dispatchEvent(new CustomEvent("musicseule:listen", { detail: { id, audioVersion, result } }));
+  });
   const pending = useRef<Promise<void>>(Promise.resolve());
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const audio = ref.current;
     if (!audio || !id || !version || !published) return;
     const trackId = id;
+    const audioVersion = version;
     let active = true;
     let session: Promise<string | null> | undefined;
     let lastReport = 0;
@@ -40,10 +45,15 @@ export function usePlayback(
     function start() {
       if (session) return;
       lastReport = performance.now();
-      session = signal({ type: "start", id, version }).then(data => data.session).catch(() => {
-        if (active) notify(trackId, null);
+      // Serialize starts behind the previous final report. Audio can advance immediately.
+      session = pending.current.then(async () => {
+        if (!active) return null;
+        return (await signal({ type: "start", id, version })).session;
+      }).catch(() => {
+        if (active) notify(trackId, audioVersion, actor, null);
         return null;
       });
+      pending.current = session.then(() => undefined);
     }
 
     function report(event: Event) {
@@ -71,11 +81,11 @@ export function usePlayback(
         const key = await token;
         if (!key) return;
         const result: PlaybackResult = await signal({ type: "progress", session: key, ranges });
-        if (active && (result.complete || result.effective !== counted)) notify(trackId, result);
+        if (result.complete || result.effective !== counted) notify(trackId, audioVersion, actor, result);
         counted = result.effective;
         complete = result.complete;
       }).catch(() => {
-        if (active) notify(trackId, null);
+        if (active) notify(trackId, audioVersion, actor, null);
       });
     }
 
@@ -83,19 +93,25 @@ export function usePlayback(
     audio.addEventListener("timeupdate", report);
     audio.addEventListener("pause", report);
     audio.addEventListener("ended", report);
-    if (!audio.paused) start();
     return () => {
+      if (!audio.ended && !audio.paused) report(new Event("pause"));
       active = false;
       audio.removeEventListener("playing", start);
       audio.removeEventListener("timeupdate", report);
       audio.removeEventListener("pause", report);
       audio.removeEventListener("ended", report);
     };
-  }, [ref, id, version, published]);
+  }, [ref, id, version, published, actor, generation]);
+}
 
-  // React may dispatch onEnded before our native listener has queued the last report.
-  return async () => {
-    await Promise.resolve();
-    await pending.current;
-  };
+export function usePlaybackResult(track: Source | null, onResult: (id: number, result: PlaybackResult | null) => void) {
+  const receive = useEffectEvent((event: Event) => {
+    const { id, audioVersion, result } = (event as CustomEvent).detail;
+    if (track && track.id === id && track.audio_version === audioVersion) onResult(id, result);
+  });
+  useEffect(() => {
+    const listener = (event: Event) => receive(event);
+    window.addEventListener("musicseule:listen", listener);
+    return () => window.removeEventListener("musicseule:listen", listener);
+  }, []);
 }

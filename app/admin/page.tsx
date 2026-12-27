@@ -1,3 +1,4 @@
+import { loginHref } from "@/utils/navigation";
 import { coverSrc } from "@/utils/media";
 import Image from "next/image";
 import Link from "next/link";
@@ -116,7 +117,7 @@ export default async function AdminPage() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(loginHref("/admin"));
   }
 
   const adminEmails = getAdminEmails();
@@ -141,7 +142,7 @@ export default async function AdminPage() {
             <Link href="/" className="admin-primary-link">
               返回首页
             </Link>
-            <Link href="/login" className="admin-secondary-link">
+            <Link href={loginHref("/admin")} className="admin-secondary-link">
               重新登录
             </Link>
           </div>
