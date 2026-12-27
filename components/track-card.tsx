@@ -18,6 +18,8 @@ type TrackCardProps = {
   track: QueueTrack;
   queue: QueueTrack[];
   impressionId?: number;
+  reason?: string;
+  exploration?: boolean;
   artistHref?: string;
   artistName: string;
   badges?: TrackCardBadge[];
@@ -31,7 +33,7 @@ type TrackCardProps = {
 };
 
 export function TrackCard({
-  track, queue, impressionId,
+  track, queue, impressionId, reason, exploration,
   artistHref,
   artistName,
   badges = [],
@@ -93,6 +95,7 @@ export function TrackCard({
     <article
       ref={cardRef}
       data-impression={impressionId}
+      data-exploration={exploration || undefined}
       className={`music-track-card card card-interactive ${className}`.trim()}
       data-reveal
       style={style}
@@ -122,6 +125,7 @@ export function TrackCard({
       </div>
 
       <div className="music-track-content">
+        {reason && <p className="music-track-reason" aria-label="推荐理由">{reason}</p>}
         {badges.length > 0 && (
           <div className="music-track-badges">
             {badges.map((badge) => (
@@ -134,11 +138,11 @@ export function TrackCard({
 
         <div className="music-track-main">
           <h3>
-            <Link href={href}>{safeTitle}</Link>
+            <Link className="music-track-name" href={href}>{safeTitle}</Link>
           </h3>
           <p className="music-track-artist">
             音乐人：
-            {artistHref ? <Link href={artistHref}>{safeArtistName}</Link> : <span>{safeArtistName}</span>}
+            {artistHref ? <Link className="music-artist-name" href={artistHref}>{safeArtistName}</Link> : <span>{safeArtistName}</span>}
           </p>
           <p className="music-track-description">{safeDescription}</p>
         </div>
