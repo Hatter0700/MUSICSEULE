@@ -31,6 +31,15 @@
 }
 
 .brand:hover { color: var(--accent-strong); }
+.brandGroup { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.beta { font-size: 12px; line-height: 24px; padding: 0 8px; white-space: nowrap; background: var(--accent-soft); border-radius: 6px; color: var(--accent); }
+.beta:hover { background: var(--accent-strong-soft); }
+@media (max-width: 1080px) { .beta span { display: none; } }
+@media (max-width: 450px) {
+  .brandGroup { gap: 6px; }
+  .beta { font-size: 11px; padding: 0 5px; }
+}
+@media (max-width: 365px) { .brandGroup .brand { font-size: 21px; gap: 6px; } }
 
 .header svg {
   width: 19px;

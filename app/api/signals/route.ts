@@ -1,6 +1,5 @@
-import { createHmac, randomUUID } from "node:crypto";
-import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
+import { guestActor, uuid } from "@/utils/guest-actor";
 import { parseBuffer } from "music-metadata";
 import { createServiceRoleSupabaseClient } from "@/utils/supabase/admin";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
@@ -9,27 +8,9 @@ import { MAX_AUDIO_SIZE, ownedAssetPath } from "@/utils/track-assets";
 
 type Admin = NonNullable<ReturnType<typeof createServiceRoleSupabaseClient>>;
 const positiveId = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
-const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function failure(status: number) {
   return NextResponse.json({ error: status === 429 ? "操作过于频繁" : "暂时无法记录，请稍后重试" }, { status });
-}
-
-function guestActor(request: NextRequest, response: NextResponse) {
-  const hash = (value: string) => createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY!)
-    .update("musicseule:guest:" + value).digest("hex");
-  const header = process.env.TRUSTED_CLIENT_IP_HEADER;
-  const ip = header && request.headers.get(header)?.trim();
-  if (ip && isIP(ip)) return hash(ip);
-  const [id, signature] = request.cookies.get("ms-guest")?.value.split(".") ?? [];
-  if (id && uuid.test(id) && hash(id) === signature) return signature;
-  const next = randomUUID();
-  const actor = hash(next);
-  response.cookies.set("ms-guest", next + "." + actor, {
-    httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:",
-    path: "/api/signals", maxAge: 86400,
-  });
-  return actor;
 }
 
 // Read only the configured bucket, never a client-provided URL or duration.
@@ -63,7 +44,7 @@ export async function POST(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const user = data?.claims.is_anonymous ? null : data?.claims.sub ?? null;
   const response = new NextResponse(null, { status: 204 });
-  const actor = user ?? guestActor(request, response);
+  const actor = user ?? guestActor(request, response, "/api/signals");
   const identity = { p_actor: actor, p_user: user };
   const rejected = (error: { code: string }) => failure(error.code === "P0429" ? 429 : 409);
 

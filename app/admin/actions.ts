@@ -2,7 +2,7 @@
 
 import { ownedAssetPath } from "@/utils/track-assets";
 import { revalidatePath } from "next/cache";
-import { createServiceRoleSupabaseClient, getAdminEmails } from "@/utils/supabase/admin";
+import { createServiceRoleSupabaseClient, isAdmin } from "@/utils/supabase/admin";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { TRACK_ASSETS_BUCKET, type TrackStatus } from "@/utils/supabase/config";
 
@@ -21,9 +21,7 @@ async function requireAdminAccess() {
     throw new Error("请先登录管理员账号。");
   }
 
-  const adminEmails = getAdminEmails();
-
-  if (!adminEmails.has(user.email.toLowerCase())) {
+  if (!isAdmin(user)) {
     throw new Error("当前账号没有后台管理权限。");
   }
 
@@ -41,6 +39,16 @@ function revalidateAdminViews(trackId: number) {
   revalidatePath("/");
   revalidatePath("/my-tracks");
   revalidatePath(`/tracks/${trackId}`);
+}
+
+export async function resolveFeedback(form: FormData) {
+  const admin = await requireAdminAccess();
+  const id = form.get("id");
+  if (typeof id !== "string") throw new Error("反馈编号无效");
+  const { error } = await admin.from("beta_feedback").update({ resolved_at: new Date().toISOString() })
+    .eq("id", id).is("resolved_at", null);
+  if (error) throw new Error("更新反馈失败，请稍后重试");
+  revalidatePath("/admin");
 }
 
 export async function updateAdminTrackStatus(

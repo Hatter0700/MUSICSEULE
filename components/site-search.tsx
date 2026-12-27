@@ -103,10 +103,13 @@ function Header({ path, keyword, artistId }: { path: string; keyword: string; ar
       <nav className={styles.bar} aria-label="主导航" onClick={(event) => {
         if ((event.target as Element).closest("a")) setPanel(null);
       }}>
-        <Link className={styles.brand} href="/" aria-label="MUSICSEULE 首页">
-          <span className="brand-strokes" aria-hidden="true" />
-          MUSICSEULE
-        </Link>
+        <div className={styles.brandGroup}>
+          <Link className={styles.brand} href="/" aria-label="MUSICSEULE 首页">
+            <span className="brand-strokes" aria-hidden="true" />
+            MUSICSEULE
+          </Link>
+          <Link className={styles.beta} href="/beta" aria-label="内测反馈与使用规则" title="内测反馈与使用规则">内测<span>反馈</span></Link>
+        </div>
         <button type="button" ref={searchButton} aria-label="搜索歌曲或音乐人" aria-expanded={searching}
           aria-controls="site-search" className={styles.mobileSearch} data-active={!!(keyword || artistId)}
           onClick={() => setPanel(searching ? null : "search")}>
@@ -183,6 +186,7 @@ function Header({ path, keyword, artistId }: { path: string; keyword: string; ar
                 </>
               )}
               {viewer.isAdmin && <Link href="/admin" className={styles.menuLink}><Shield />后台入口</Link>}
+              <Link href="/beta" className={styles.menuLink}>内测反馈与投诉</Link>
               <button className={styles.menuLink} type="button" onClick={signOut} disabled={signingOut}>
                 <LogOut />{signingOut ? "正在退出…" : "退出登录"}
               </button>

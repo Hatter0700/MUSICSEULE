@@ -1,6 +1,6 @@
 # MUSICSEULE
 
-**v0.2.2** · [探索与作品数据](docs/v0.2.2.md) · [连续播放与搜索](docs/v0.2.1.md) · [产品迭代记录](CHANGELOG.md) · [升级与验收](docs/v0.2.0.md) · [MIT 许可证](LICENSE)
+**v0.2.3** · [内测与验收](docs/v0.2.3.md) · [阿里云准备清单](docs/aliyun-beta.md) · [探索与作品数据](docs/v0.2.2.md) · [产品迭代记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
 **为中国独立音乐，打开新的发现现场。**
 
@@ -83,7 +83,8 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 - 游客可以浏览和播放已发布作品。
 - 所有注册账号都能听歌、评论、创建私人歌单，符合聆听要求后可以给其他人的作品评分。
 - 登录后打开账户菜单，选择“开通音乐人”即可自助开通。音乐人保留听众能力，也可以发布和管理自己的作品。
-- 管理员由服务端邮箱白名单识别。封禁与作者下架分开，解封后由作者重新发布。
+- 开放邮箱注册，首次登录前需验证邮箱。导航栏“内测反馈”提供问题反馈、隐私说明和版权投诉入口，游客也能提交。
+- 管理员由服务端核对已确认邮箱和授权账号 UID。后台可处理反馈、封禁作品或解封为草稿。
 
 数据库使用 `profiles.role` 判定发布权限，用户可编辑的 Auth metadata 不参与授权。评论作者只能修改符合条件的正文，审核字段由平台控制。
 
@@ -111,7 +112,7 @@ npm ci
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase 项目 URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | 浏览器与服务端共用的公开密钥 |
 | `SUPABASE_SERVICE_ROLE_KEY` | **必填，仅服务端**。用于签发私有资源链接、校验播放、记录曝光和后台操作 |
-| `ADMIN_EMAILS` | 可选，管理员邮箱白名单，多个地址用逗号分隔 |
+| `ADMIN_USER_IDS` | 后台和内测验收需要，填 Supabase Auth 用户 UID，以逗号分隔。空值关闭后台，旧的邮箱名单不再授权 |
 | `TRUSTED_CLIENT_IP_HEADER` | 可选，只能填写受信反向代理会覆盖的单一客户端 IP 请求头，默认留空 |
 
 请勿提交 `.env.local`，也不要给服务端密钥添加 `NEXT_PUBLIC_` 前缀。更换公开变量后重新构建。
@@ -119,12 +120,12 @@ npm ci
 ### Supabase 初始化
 
 1. 在新 Supabase 项目的 SQL Editor 执行 [supabase/schema.sql](supabase/schema.sql)。脚本包含事务，可以重复执行。
-2. 确认 `track-assets` 是私有桶，配置 Auth 的站点 URL 与邮件跳转地址。
+2. 确认 `track-assets` 是私有桶，配置 [Auth 的站点 URL、邮箱确认和发信服务](docs/v0.2.3.md#邮件链接)。
 3. 执行 `npm run dev`，访问 [localhost:3000](http://localhost:3000)。通过账户菜单开通音乐人后上传自己拥有授权的音频。
 
 **已有实例请先阅读[升级说明](docs/v0.2.0.md)**。这次升级会切换文件访问方式，并把旧版未经验证的数据与当前统计分开。应用和数据库需一起升级。
 
-从 v0.2.1 升级至 v0.2.2 无需更改数据库。已运行 v0.2.0 的实例补充执行[统计视图只读迁移](supabase/migrations/20261227000100_read_only_stats.sql)。使用 `npm run check:supabase` 可以只读检查 `.env.local` 指向的实例，命令不会自动迁移。
+从 v0.2.2 升级时，先备份并执行[反馈表迁移](supabase/migrations/20261227000200_beta_feedback.sql)，然后按[升级步骤](docs/v0.2.3.md#升级与回退)切换管理员配置。仅运行 v0.2.0 的实例还需先执行[统计视图只读迁移](supabase/migrations/20261227000100_read_only_stats.sql)。`npm run check:supabase` 只读检查 `.env.local` 指向的实例，不会自动迁移。
 
 ### 验证
 

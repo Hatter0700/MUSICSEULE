@@ -1,13 +1,10 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type User } from "@supabase/supabase-js";
 
-export function getAdminEmails() {
-  return new Set(
-    (process.env.ADMIN_EMAILS ?? "")
-      .split(",")
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean)
-  );
+// Only pass users returned by auth.getUser(). Re-registering an address must not restore access.
+export function isAdmin(user: User | null) {
+  if (!user?.id || !user.email_confirmed_at || user.is_anonymous) return false;
+  return (process.env.ADMIN_USER_IDS ?? "").split(",").some(id => id.trim().toLowerCase() === user.id);
 }
 
 export function createServiceRoleSupabaseClient() {

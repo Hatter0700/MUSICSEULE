@@ -8,6 +8,7 @@ import { setTimeout as wait } from "node:timers/promises";
 const owner = "11111111-1111-4111-8111-111111111111";
 const session = "22222222-2222-4222-8222-222222222222";
 const calls = [];
+let fixtureUser = { id: owner, email: "legacy@example.com" };
 const fixture = createServer(async (req, res) => {
   let raw = "";
   for await (const chunk of req) raw += chunk;
@@ -16,13 +17,13 @@ const fixture = createServer(async (req, res) => {
   calls.push({ path, body: raw ? JSON.parse(raw) : null });
   res.setHeader("Content-Type", "application/json");
   const send = obj => res.end(JSON.stringify(obj));
-  if (path === "/auth/v1/token" && url.searchParams.get("grant_type") === "refresh_token") {
+  if (path === "/auth/v1/token" && ["refresh_token","pkce"].includes(url.searchParams.get("grant_type"))) {
     return send({ access_token: "local-fixture-new", refresh_token: "local-refresh-new",
       expires_in: 3600, token_type: "bearer", user: { id: owner } });
   }
   if (path === "/auth/v1/user") {
     if (req.headers.authorization !== "Bearer local-fixture-new") res.statusCode = 401;
-    return send({ id: owner });
+    return send(fixtureUser);
   }
   if (path === "/rest/v1/tracks") {
     const id = url.searchParams.get("id");
@@ -33,6 +34,13 @@ const fixture = createServer(async (req, res) => {
     }]);
   }
   if (path === "/rest/v1/rpc/record_impressions") return res.end();
+  if (path === "/rest/v1/rpc/submit_beta_feedback") {
+    if (calls.at(-1).body.p_message === "throttle") {
+      res.statusCode = 400;
+      return send({ code: "P0429" });
+    }
+    return res.end();
+  }
   if (path === "/rest/v1/rpc/start_playback") return send(session);
   if (path === "/rest/v1/rpc/report_playback") return send({ eligible: false });
   if (path === "/storage/v1/object/sign/track-assets/audio/" + owner + "/fixture.mp3") {
@@ -47,7 +55,7 @@ const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev"
   windowsHide: true, stdio: "inherit",
   env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:" + fixture.address().port,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "fixture-public", SUPABASE_SERVICE_ROLE_KEY: "fixture-private",
-    ADMIN_EMAILS: "", TRUSTED_CLIENT_IP_HEADER: "", NEXT_TELEMETRY_DISABLED: "1" },
+    ADMIN_USER_IDS: owner, ADMIN_EMAILS: "legacy@example.com", TRUSTED_CLIENT_IP_HEADER: "", NEXT_TELEMETRY_DISABLED: "1" },
 });
 const post = (body, cookie = "") => fetch(base + "/api/signals", {
   method: "POST", headers: { "Content-Type": "application/json", cookie }, body: JSON.stringify(body),
@@ -91,6 +99,43 @@ try {
   assert.equal(calls.filter(call => call.path === "/auth/v1/token").length, 1);
   assert.ok(calls.some(call => call.path === "/auth/v1/user"));
   console.log("PASS proxy refreshes once, forwards the new session and persists the cookie");
+  assert.equal((await refreshed.json()).adminId, null);
+  const freshCookie = refreshed.headers.get("set-cookie").split(";")[0];
+  const adminId = async () => (await (await fetch(base+"/api/viewer/admin",{headers:{cookie:freshCookie}})).json()).adminId;
+  fixtureUser.email_confirmed_at = new Date().toISOString();
+  assert.equal(await adminId(),owner);
+  assert.equal((await fetch(base+"/api/media/2/audio?v=1",{headers:{cookie:freshCookie},redirect:"manual"})).status,307);
+  fixtureUser = {...fixtureUser, id:session};
+  assert.equal(await adminId(),null);
+  assert.equal((await fetch(base+"/api/media/2/audio?v=1",{headers:{cookie:freshCookie}})).status,404);
+  console.log("PASS only a confirmed, pinned UID may review unpublished media");
+
+  const feedback = (data, headers={}) => fetch(base+"/api/feedback", {
+    method:"POST", headers:{"content-type":"application/json",...headers}, body:JSON.stringify(data),
+  });
+  const sample = { category:"bug", message:"  playback error  ", user_id:owner, contact:"" };
+  assert.equal((await feedback(sample,{"sec-fetch-site":"cross-site"})).status,403);
+  assert.equal((await feedback({...sample,contact:"invalid"})).status,400);
+  const sent = await feedback(sample);
+  assert.equal(sent.status,204);
+  assert.equal(calls.at(-1).body.p_user,null);
+  assert.equal(calls.at(-1).body.p_message,"playback error");
+  assert.equal(calls.at(-1).body.p_contact,null);
+  const actor = calls.at(-1).body.p_actor;
+  assert.equal((await feedback({...sample,message:"throttle"},{cookie:sent.headers.get("set-cookie").split(";")[0]})).status,429);
+  assert.equal(calls.at(-1).body.p_actor,actor);
+  console.log("PASS feedback validation, session identity and rate limit");
+
+  const callback = query => fetch(base+"/auth/callback?"+query,{
+    redirect:"manual", headers:{ cookie:"sb-127-auth-token-code-verifier=local-verifier" },
+  });
+  assert.equal((await callback("type=signup&error=expired&next=//outside")).headers.get("location"),"/login?authError=1");
+  const verified = await callback("type=signup&code=test&next=%2Ftracks%2F7");
+  assert.equal(verified.headers.get("location"),"/tracks/7");
+  assert.match(verified.headers.get("set-cookie"),/sb-127-auth-token=base64-/);
+  assert.match(verified.headers.get("cache-control"),/no-store/);
+  assert.equal((await callback("type=recovery&code=test&next=https://unknown.invalid")).headers.get("location"),"/reset-password");
+  console.log("PASS PKCE email callback, recovery, session cookie and redirect filtering");
 } finally {
   server.kill();
   fixture.closeAllConnections();

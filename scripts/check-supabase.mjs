@@ -17,6 +17,18 @@ const auth = await fetch(url + "/auth/v1/settings", {
   headers: { apikey: key }, redirect: "error", signal: AbortSignal.timeout(15000),
 });
 check("Auth settings", auth.ok, auth.status);
+const settings = await auth.json();
+check("open email signups", settings.disable_signup === false && settings.external?.email === true);
+check("confirmation required", settings.mailer_autoconfirm === false);
+const ids = (process.env.ADMIN_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean);
+const validIds = ids.filter(id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id));
+check("admin UIDs configured", ids.length > 0 && ids.length === validIds.length);
+for (const id of validIds) {
+  const { data, error } = await service.auth.admin.getUserById(id);
+  check("confirmed admin account", !error && Boolean(data.user?.email_confirmed_at) && !data.user?.is_anonymous);
+}
+const privateFeedback = await guest.from("beta_feedback").select("id").limit(0);
+check("private feedback", privateFeedback.error?.code === "42501");
 for (const [client, table, columns] of [
   [guest,"tracks","id,title,artist_name,status"],
   [guest,"track_play_stats","track_id,play_count,unique_listener_count"],
@@ -28,6 +40,7 @@ for (const [client, table, columns] of [
   [service,"track_ratings","audio_version"],
   [service,"playback_sessions","id,covered_ms,last_report_at"],
   [service,"signal_limits","kind,minute"],
+  [service,"beta_feedback","id,created_at,category,message,contact,resolved_at"],
 ]) {
   const { error } = await client.from(table).select(columns).limit(0);
   check(table + "(" + columns + ")", !error, error?.code ?? "");

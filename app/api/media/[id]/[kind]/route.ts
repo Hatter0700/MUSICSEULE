@@ -1,4 +1,4 @@
-import { createServiceRoleSupabaseClient, getAdminEmails } from "@/utils/supabase/admin";
+import { createServiceRoleSupabaseClient, isAdmin } from "@/utils/supabase/admin";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { TRACK_ASSETS_BUCKET } from "@/utils/supabase/config";
 import { ownedAssetPath } from "@/utils/track-assets";
@@ -17,7 +17,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const supabase = await createServerSupabaseClient();
     const { data: { user } } = await supabase.auth.getUser();
     const owner = user?.id === track.created_by && track.status === "draft";
-    const manager = user?.email && getAdminEmails().has(user.email.toLowerCase());
+    const manager = isAdmin(user);
     if (!owner && !manager) return missing();
   }
   if (kind === "audio" && new URL(request.url).searchParams.get("v") !== String(track.audio_version)) {

@@ -10,6 +10,7 @@ test("login keeps app locations and filters, discards credentials and rejects ex
     assert.equal(returnPath(path), null);
   }
   assert.equal(returnPath("/tracks/12?token=private#comments"), "/tracks/12#comments");
+  assert.equal(returnPath("/beta?token=private#rules"), "/beta#rules");
   assert.equal(returnPath("/?keyword=Air+Band&artistId=Lee&code=private"), "/?keyword=Air+Band&artistId=Lee");
   assert.equal(withReturn("/login?verified=1", "/playlists"), "/login?verified=1&next=%2Fplaylists");
   assert.equal(withReturn("/login", "/admin"), "/login?next=%2Fadmin");
