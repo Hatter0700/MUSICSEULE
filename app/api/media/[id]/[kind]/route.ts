@@ -2,6 +2,11 @@ import { createServiceRoleSupabaseClient, isAdmin } from "@/utils/supabase/admin
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { TRACK_ASSETS_BUCKET } from "@/utils/supabase/config";
 import { ownedAssetPath } from "@/utils/track-assets";
+import { hongKongBucket } from "@/utils/oss";
+import { streamAsset } from "@/utils/media-stream";
+
+export const runtime = "nodejs";
+export { GET as HEAD };
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; kind: string }> }) {
   const { id, kind } = await params;
@@ -27,6 +32,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     ? ownedAssetPath(track.audio_url, track.created_by, "audio")
     : ownedAssetPath(track.cover_url, track.created_by, "covers");
   if (!path) return missing();
+  if (process.env.NEXT_PUBLIC_TRACK_STORAGE === "oss") {
+    try {
+      return await streamAsset(request, await hongKongBucket(), path);
+    } catch (error) {
+      if ((error as { status?: number })?.status === 404) return missing();
+      return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+  }
   const { data } = await admin.storage.from(TRACK_ASSETS_BUCKET).createSignedUrl(path, 60);
   if (!data) return missing();
   return new Response(null, {

@@ -22,7 +22,6 @@ import { TrackPlayer } from "@/components/track-player";
 import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
 import {
-  TRACK_ASSETS_BUCKET,
   type PlaylistRecord,
   type PlaylistTrackWithTrack,
   type TrackCommentRecord,
@@ -32,6 +31,7 @@ import {
   type TrackRecord,
   type TrackStatus,
 } from "@/utils/supabase/config";
+import { removeAssets } from "@/utils/asset-client";
 import { extractTrackAssetPath } from "@/utils/track-assets";
 
 type ViewerRole = "guest" | "listener" | "artist";
@@ -344,21 +344,13 @@ export default function TrackDetailPage({
     [loadPlaylistItems, supabase]
   );
 
-  const cleanupTrackAssets = async (currentTrack: TrackRecord) => {
+  const cleanupTrackAssets = async (currentTrack: Pick<TrackRecord, "audio_url" | "cover_url">) => {
     const assetPaths = [
       extractTrackAssetPath(currentTrack.audio_url),
       extractTrackAssetPath(currentTrack.cover_url),
     ].filter((path): path is string => Boolean(path));
 
-    if (assetPaths.length === 0) {
-      return null;
-    }
-
-    const { error } = await supabase.storage
-      .from(TRACK_ASSETS_BUCKET)
-      .remove([...new Set(assetPaths)]);
-
-    return error;
+    return removeAssets(supabase, assetPaths);
   };
 
   const handleOwnerStatusChange = async (nextStatus: TrackStatus) => {
@@ -396,7 +388,8 @@ export default function TrackDetailPage({
     setIsOwnerActing(true);
     setOwnerMessage("");
 
-    const { error } = await supabase.from("tracks").delete().eq("id", deletingTrack.id);
+    const { data: deleted, error } = await supabase.from("tracks").delete().eq("id", deletingTrack.id)
+      .select("audio_url,cover_url").single();
 
     if (error) {
       setIsOwnerActing(false);
@@ -404,7 +397,8 @@ export default function TrackDetailPage({
       return;
     }
 
-    await cleanupTrackAssets(deletingTrack);
+    const cleanup = await cleanupTrackAssets(deleted);
+    if (cleanup) window.alert("作品已删除。私有文件清理失败，请联系管理员。");
     setIsOwnerActing(false);
     router.replace("/my-tracks");
     router.refresh();

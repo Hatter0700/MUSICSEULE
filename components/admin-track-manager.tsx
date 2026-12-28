@@ -77,7 +77,7 @@ export function AdminTrackManager({
     }
 
     const confirmed = window.confirm(
-      `确认删除《${target.title}》吗？\n\n这会同时删除：\n- 作品数据库记录\n- Supabase Storage 里的音频文件\n- Supabase Storage 里的封面文件\n\n删除后不能恢复。`
+      `确认删除《${target.title}》吗？\n\n这会删除作品记录，并清理私有存储中的音频和封面。删除后不能恢复。`
     );
 
     if (!confirmed) {

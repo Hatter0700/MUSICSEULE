@@ -13,12 +13,12 @@ import { CoverPlaceholder } from "@/components/cover-placeholder";
 import { StatusTag } from "@/components/status-tag";
 import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
-import { TRACK_ASSETS_BUCKET, type TrackRecord, type TrackStatus } from "@/utils/supabase/config";
+import { uploadAsset, removeAssets } from "@/utils/asset-client";
+import { type TrackRecord, type TrackStatus } from "@/utils/supabase/config";
 import {
   AUDIO_ACCEPT,
   COVER_ACCEPT,
   extractTrackAssetPath,
-  sanitizeFileName,
   validateAudioFile,
   validateCoverFile,
 } from "@/utils/track-assets";
@@ -136,7 +136,8 @@ function ArtistLibrary() {
     setActingId(track.id);
     setMessage("");
 
-    const { error } = await supabase.from("tracks").delete().eq("id", track.id);
+    const { data: deleted, error } = await supabase.from("tracks").delete().eq("id", track.id)
+      .select("audio_url,cover_url").single();
 
     setActingId(null);
 
@@ -145,7 +146,7 @@ function ArtistLibrary() {
       return;
     }
 
-    const assetPaths = [extractTrackAssetPath(track.audio_url), extractTrackAssetPath(track.cover_url)].filter(
+    const assetPaths = [extractTrackAssetPath(deleted.audio_url), extractTrackAssetPath(deleted.cover_url)].filter(
       (path): path is string => Boolean(path)
     );
     const cleanupError = await cleanupAssetPaths(assetPaths);
@@ -182,35 +183,7 @@ function ArtistLibrary() {
     setEditCoverToCrop(null);
   };
 
-  const uploadReplacementAsset = async (
-    folder: "audio" | "covers",
-    userId: string,
-    file: File,
-    fallbackContentType: string
-  ) => {
-    const safeName = sanitizeFileName(file.name);
-    const path = `${folder}/${userId}/${crypto.randomUUID()}-${safeName}`;
-    const { error } = await supabase.storage.from(TRACK_ASSETS_BUCKET).upload(path, file, {
-      cacheControl: "3600",
-      contentType: file.type || fallbackContentType,
-      upsert: false,
-    });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return path;
-  };
-
-  const cleanupAssetPaths = async (paths: string[]) => {
-    if (paths.length === 0) {
-      return null;
-    }
-
-    const { error } = await supabase.storage.from(TRACK_ASSETS_BUCKET).remove([...new Set(paths)]);
-    return error;
-  };
+  const cleanupAssetPaths = (paths: string[]) => removeAssets(supabase, paths);
 
   const handleSaveEdit = async (track: TrackRecord) => {
     if (!editForm.title.trim() || !editForm.artist_name.trim()) {
@@ -253,12 +226,7 @@ function ArtistLibrary() {
 
     try {
       if (editForm.coverFile) {
-        const uploadedCover = await uploadReplacementAsset(
-          "covers",
-          track.created_by,
-          editForm.coverFile,
-          "image/jpeg"
-        );
+        const uploadedCover = await uploadAsset(supabase, "covers", track.created_by, editForm.coverFile);
         newAssetPaths.push(uploadedCover);
         payload.cover_url = uploadedCover;
         payload.cover_file_size = editForm.coverFile.size;
@@ -271,12 +239,7 @@ function ArtistLibrary() {
       }
 
       if (editForm.audioFile) {
-        const uploadedAudio = await uploadReplacementAsset(
-          "audio",
-          track.created_by,
-          editForm.audioFile,
-          "audio/mpeg"
-        );
+        const uploadedAudio = await uploadAsset(supabase, "audio", track.created_by, editForm.audioFile);
         newAssetPaths.push(uploadedAudio);
         payload.audio_url = uploadedAudio;
         payload.audio_file_size = editForm.audioFile.size;

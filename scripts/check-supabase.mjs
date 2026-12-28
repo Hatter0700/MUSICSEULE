@@ -28,6 +28,10 @@ for (const id of validIds) {
   check("confirmed admin account", !error && Boolean(data.user?.email_confirmed_at) && !data.user?.is_anonymous);
 }
 const privateFeedback = await guest.from("beta_feedback").select("id").limit(0);
+const mode = await service.from("track_storage_control").select("oss_only").single();
+check("media mode matches database", mode.data?.oss_only === (process.env.NEXT_PUBLIC_TRACK_STORAGE === "oss"));
+const privateAssets = await guest.from("oss_track_assets").select("path").limit(0);
+check("private OSS metadata", privateAssets.error?.code === "42501");
 check("private feedback", privateFeedback.error?.code === "42501");
 for (const [client, table, columns] of [
   [guest,"tracks","id,title,artist_name,status"],
@@ -40,6 +44,7 @@ for (const [client, table, columns] of [
   [service,"track_ratings","audio_version"],
   [service,"playback_sessions","id,covered_ms,last_report_at"],
   [service,"signal_limits","kind,minute"],
+  [service,"oss_track_assets","path,owner_id,bytes,mime,retired"],
   [service,"beta_feedback","id,created_at,category,message,contact,resolved_at"],
 ]) {
   const { error } = await client.from(table).select(columns).limit(0);

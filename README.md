@@ -1,6 +1,6 @@
 # MUSICSEULE
 
-**v0.2.3** · [内测与验收](docs/v0.2.3.md) · [阿里云准备清单](docs/aliyun-beta.md) · [探索与作品数据](docs/v0.2.2.md) · [产品迭代记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
+**v0.2.4** · [香港部署、采购与验收](docs/v0.2.4.md) · [开放注册与邮件](docs/v0.2.3.md) · [探索与作品数据](docs/v0.2.2.md) · [产品迭代记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
 **为中国独立音乐，打开新的发现现场。**
 
@@ -52,7 +52,7 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 ## 核心功能
 
 - 注册后默认拥有听众能力，登录后可自助开通音乐人身份。
-- 音频与封面文件上传到 Supabase Storage。
+- 音频和封面保存在私有存储中。香港部署支持通过站点上传、播放和拖动进度，草稿和封禁作品继续按权限访问。
 - 作品标题、作者、简介、版权确认和发布状态管理。
 - 首页可切换综合、口碑、探索和新作四个预设，也可点[定制](docs/v0.2.2.md#定制调频)调整五项推荐权重。精选作品与推荐列表实时更新，当前播放不受影响。
 - 按歌名或音乐人名搜索，登录后返回原作品、歌单或筛选结果。
@@ -96,7 +96,7 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 - Tailwind CSS 4
 - Supabase Auth
 - Supabase Database
-- Supabase Storage
+- Supabase Storage（默认）或阿里云中国香港 ECS 与私有 OSS
 - Supabase Row Level Security
 
 ## 本地开发
@@ -114,10 +114,15 @@ npm ci
 | `SUPABASE_SERVICE_ROLE_KEY` | **必填，仅服务端**。用于签发私有资源链接、校验播放、记录曝光和后台操作 |
 | `ADMIN_USER_IDS` | 后台和内测验收需要，填 Supabase Auth 用户 UID，以逗号分隔。空值关闭后台，旧的邮箱名单不再授权 |
 | `TRUSTED_CLIENT_IP_HEADER` | 可选，只能填写受信反向代理会覆盖的单一客户端 IP 请求头，默认留空 |
+| `NEXT_PUBLIC_TRACK_STORAGE` | 默认 `supabase`。在香港 ECS 上按[切换流程](docs/v0.2.4.md)启用 `oss`，改动后重新构建 |
+| `OSS_BUCKET` | OSS 模式填中国香港私有桶名，实例 RAM 角色提供临时凭证 |
+| `SUPABASE_REGION_LABEL` | 构建前填写项目实际所在地区，显示在内测隐私说明中 |
 
 请勿提交 `.env.local`，也不要给服务端密钥添加 `NEXT_PUBLIC_` 前缀。更换公开变量后重新构建。
 
 ### Supabase 初始化
+
+已有 v0.2.3 实例先备份，再执行[媒体迁移](supabase/migrations/20261228141709_oss_track_assets.sql)。默认继续使用原存储。更早版本按下方顺序补齐历史迁移后再执行本次迁移。
 
 1. 在新 Supabase 项目的 SQL Editor 执行 [supabase/schema.sql](supabase/schema.sql)。脚本包含事务，可以重复执行。
 2. 确认 `track-assets` 是私有桶，配置 [Auth 的站点 URL、邮箱确认和发信服务](docs/v0.2.3.md#邮件链接)。
@@ -134,6 +139,7 @@ npm run lint
 npx tsc --noEmit
 npm test
 npm run test:routes
+npm run test:oss
 npm run build
 npm run test:browser
 npm run start

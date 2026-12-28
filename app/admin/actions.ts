@@ -1,5 +1,6 @@
 "use server";
 
+import { removeOssAsset } from "@/utils/remove-oss";
 import { ownedAssetPath } from "@/utils/track-assets";
 import { revalidatePath } from "next/cache";
 import { createServiceRoleSupabaseClient, isAdmin } from "@/utils/supabase/admin";
@@ -90,8 +91,9 @@ export async function deleteAdminTrack(trackId: number): Promise<AdminActionResu
 
     const { data: track, error: trackError } = await serviceRoleClient
       .from("tracks")
-      .select("id, created_by, audio_url, cover_url")
+      .delete()
       .eq("id", trackId)
+      .select("id, created_by, audio_url, cover_url")
       .maybeSingle();
 
     if (trackError) {
@@ -109,23 +111,17 @@ export async function deleteAdminTrack(trackId: number): Promise<AdminActionResu
       (path): path is string => Boolean(path)
     );
 
-    if (assetPaths.length > 0) {
-      const { error: storageError } = await serviceRoleClient.storage
-        .from(TRACK_ASSETS_BUCKET)
-        .remove([...new Set(assetPaths)]);
-
-      if (storageError) {
-        throw new Error(`文件清理失败：${storageError.message}`);
-      }
-    }
-
-    const { error } = await serviceRoleClient.from("tracks").delete().eq("id", trackId);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
     revalidateAdminViews(trackId);
+    try {
+      if (process.env.NEXT_PUBLIC_TRACK_STORAGE === "oss") {
+        await Promise.all(assetPaths.map(path => removeOssAsset(serviceRoleClient, track.created_by, path)));
+      } else if (assetPaths.length > 0) {
+        const { error } = await serviceRoleClient.storage.from(TRACK_ASSETS_BUCKET).remove(assetPaths);
+        if (error) throw error;
+      }
+    } catch {
+      return { success: true, message: "作品已删除。私有文件清理失败，请检查存储服务。" };
+    }
 
     return {
       success: true,
