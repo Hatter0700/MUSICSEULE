@@ -31,6 +31,50 @@ test("schema snapshot matches versioned migrations", () => {
   assert.equal(readFileSync("supabase/schema.sql", "utf8").replaceAll("\r\n","\n"), schema());
 });
 
+test("OSS cutover disables legacy writes and only verified owner assets can attach or retire", async t => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  t.after(() => db.close());
+  const run = sql => db.exec(sql);
+  const path = "audio/" + artist + "/";
+  const login = "reset role; set test.uid = '" + artist + "'; set role authenticated;";
+  const old = name => "insert into storage.objects(bucket_id,name,owner_id,metadata) values " +
+    `('track-assets','${path}${name}.mp3','${artist}','{"size":10,"mimetype":"audio/mpeg"}')`;
+  const attach = name => `insert into tracks(title,artist_name,audio_url,created_by,rights_confirmed)
+    values ('Title','Artist','${path}${name}.mp3','${artist}',true)`;
+  const receipt = `insert into oss_track_assets(path,owner_id,bytes,mime) values
+    ('${path}oss-one.mp3','${artist}',12,'audio/mpeg'),('${path}oss-two.mp3','${artist}',21,'audio/mpeg')`;
+  const retire = `update oss_track_assets set retired=true where path='${path}oss-one.mp3'`;
+  await run(bootstrap);
+  await run(schema());
+  await run(login + "select public.enable_artist(); " + old("legacy"));
+  await assert.rejects(run(receipt), /permission denied/);
+  await assert.rejects(run("update track_storage_control set oss_only=true"), /permission denied/);
+  const activate = readFileSync("deploy/activate-oss.sql","utf8");
+  await run(attach("legacy"));
+  await run("reset role");
+  await assert.rejects(run(activate), /Incomplete OSS inventory/);
+  await run("rollback");
+  await run("delete from tracks");
+  await run(activate);
+  await run(schema());
+  await run(login);
+  await assert.rejects(run(old("late")), /row-level security/);
+  await assert.rejects(run(attach("legacy")), /Invalid/);
+  await assert.rejects(run(attach("oss-one")), /Invalid/);
+  await run("reset role; set role service_role; " + receipt);
+  await run(login + attach("oss-one"));
+  await assert.rejects(run(attach("oss-one")), /Invalid/);
+  await assert.rejects(run(retire), /permission denied/);
+  await run("reset role; set role service_role;");
+  await assert.rejects(run(retire), /referenced/);
+  await run(login + `update tracks set audio_url='${path}oss-two.mp3'`);
+  const { rows } = await db.query("select audio_version, audio_file_size, duration_ms from tracks");
+  assert.deepEqual(rows,[{audio_version:2, audio_file_size:21, duration_ms:null}]);
+  await run("reset role; set role service_role; " + retire);
+  await run(login);
+  await assert.rejects(run(attach("oss-one")), /Invalid/);
+});
+
 test("PostgreSQL access rules, event ingestion and ranking", async t => {
   const db = new PGlite({ extensions: { pgcrypto } });
   t.after(() => db.close());

@@ -4,6 +4,9 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const oss = process.argv.includes("--oss");
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const session = "22222222-2222-4222-8222-222222222222";
@@ -25,12 +28,19 @@ const fixture = createServer(async (req, res) => {
     if (req.headers.authorization !== "Bearer local-fixture-new") res.statusCode = 401;
     return send(fixtureUser);
   }
+  if (path === "/rest/v1/profiles") return send([{ role: "artist" }]);
+  if (path === "/rest/v1/track_storage_control") return send({ oss_only: true });
+  if (path === "/rest/v1/oss_track_assets") {
+    if (req.method === "PATCH") return send({ path: url.searchParams.get("path").slice(3) });
+    return res.end();
+  }
   if (path === "/rest/v1/tracks") {
     const id = url.searchParams.get("id");
     return send([{
-      status: id === "eq.2" ? "blocked" : "published",
-      audio_version: 1, created_by: owner, duration_ms: 100000,
-      audio_url: "audio/" + (id === "eq.3" ? "different" : owner) + "/fixture.mp3",
+      status: id === "eq.2" ? "blocked" : id === "eq.4" ? "draft" : "published",
+      audio_version: 1, created_by: owner, duration_ms: id === "eq.5" ? null : 100000,
+      audio_url: "audio/" + (id === "eq.3" ? "different" : owner) + (id === "eq.5" ? "/fixture.wav" : "/fixture.mp3"),
+      cover_url: "covers/" + owner + "/fixture.jpg",
     }]);
   }
   if (path === "/rest/v1/rpc/record_impressions") return res.end();
@@ -54,6 +64,8 @@ const base = "http://127.0.0.1:31873";
 const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "31873"], {
   windowsHide: true, stdio: "inherit",
   env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:" + fixture.address().port,
+    NEXT_PUBLIC_TRACK_STORAGE: oss ? "oss" : "supabase", OSS_BUCKET: "musicseule-test",
+    ...(oss && { NODE_OPTIONS: '--require="' + fileURLToPath(new URL("./oss-fixture.cjs", import.meta.url)).replaceAll("\\","/") + '"' }),
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "fixture-public", SUPABASE_SERVICE_ROLE_KEY: "fixture-private",
     ADMIN_USER_IDS: owner, ADMIN_EMAILS: "legacy@example.com", TRUSTED_CLIENT_IP_HEADER: "", NEXT_TELEMETRY_DISABLED: "1" },
 });
@@ -80,12 +92,26 @@ try {
 
   const media = id => fetch(base + "/api/media/" + id + "/audio?v=1", { redirect: "manual" });
   const redirect = await media(1);
-  assert.equal(redirect.status,307);
+  assert.equal(redirect.status,oss ? 200 : 307);
   assert.match(redirect.headers.get("cache-control"), /no-store/);
-  assert.equal(calls.at(-1).body.expiresIn,60);
+  if (oss) {
+    assert.equal(redirect.headers.get("location"), null);
+    assert.equal(await redirect.text(), "0123456789");
+    const seek = await fetch(base+"/api/media/1/audio?v=1", {headers: {range:"bytes=2-5"}});
+    assert.equal(seek.status,206);
+    assert.equal(seek.headers.get("content-range"), "bytes 2-5/10");
+    assert.equal(await seek.text(),"2345");
+    const cover = await fetch(base+"/api/media/1/cover", {method:"HEAD"});
+    assert.equal(cover.status,200);
+    assert.equal(cover.headers.get("content-type"),"image/jpeg");
+    assert.equal((await post({type:"start",id:5,version:1},cookie)).status,200);
+    assert.equal(calls.at(-1).body.duration_ms,1000);
+    assert.equal((await fetch(base+"/api/media/1/audio?v=2")).status,404);
+  } else assert.equal(calls.at(-1).body.expiresIn,60);
   assert.equal((await media(2)).status,404);
   assert.equal((await media(3)).status,404);
-  console.log("PASS short-lived media URL, blocked track and owner path checks");
+  assert.equal((await media(4)).status,404);
+  console.log("PASS media delivery, draft, blocked track and owner path checks");
   const expired = Buffer.from(JSON.stringify({
     access_token: "local-fixture-expired", refresh_token: "local-refresh-old", expires_at: 1,
     user: { id: owner },
@@ -104,7 +130,27 @@ try {
   const adminId = async () => (await (await fetch(base+"/api/viewer/admin",{headers:{cookie:freshCookie}})).json()).adminId;
   fixtureUser.email_confirmed_at = new Date().toISOString();
   assert.equal(await adminId(),owner);
-  assert.equal((await fetch(base+"/api/media/2/audio?v=1",{headers:{cookie:freshCookie},redirect:"manual"})).status,307);
+  assert.equal((await fetch(base+"/api/media/2/audio?v=1",{headers:{cookie:freshCookie},redirect:"manual"})).status,oss ? 200 : 307);
+  if (oss) {
+    const headers = {cookie:freshCookie,"content-type":"audio/mpeg","x-musicseule-asset":"1"};
+    const upload = (body, extra = {}) => fetch(base+"/api/assets?folder=audio", {
+      method:"POST", headers:{...headers, ...extra}, body,
+    });
+    assert.equal((await upload("invalid", {cookie:""})).status,401);
+    assert.equal((await upload("invalid", {"x-musicseule-asset":""})).status,403);
+    assert.equal((await upload("invalid")).status,415);
+    const bytes = Buffer.alloc(11 * 1024 ** 2);
+    bytes.write("ID3");
+    const saved = await upload(bytes);
+    assert.equal(saved.status,200);
+    const { path } = await saved.json();
+    assert.ok(path.startsWith("audio/" + owner + "/oss-"));
+    assert.equal(calls.at(-1).body.bytes,bytes.length);
+    assert.equal(calls.at(-1).body.path,path);
+    const deleted = await fetch(base+"/api/assets",{method:"DELETE",headers,body:JSON.stringify([path])});
+    assert.equal(deleted.status,204);
+    console.log("PASS authenticated 11 MiB upload, type checks and cleanup");
+  }
   fixtureUser = {...fixtureUser, id:session};
   assert.equal(await adminId(),null);
   assert.equal((await fetch(base+"/api/media/2/audio?v=1",{headers:{cookie:freshCookie}})).status,404);

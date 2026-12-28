@@ -5,6 +5,8 @@ import { createServiceRoleSupabaseClient } from "@/utils/supabase/admin";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { TRACK_ASSETS_BUCKET } from "@/utils/supabase/config";
 import { MAX_AUDIO_SIZE, ownedAssetPath } from "@/utils/track-assets";
+import { hongKongBucket } from "@/utils/oss";
+import { streamAsset } from "@/utils/media-stream";
 
 type Admin = NonNullable<ReturnType<typeof createServiceRoleSupabaseClient>>;
 const positiveId = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
@@ -14,14 +16,16 @@ function failure(status: number) {
 }
 
 // Read only the configured bucket, never a client-provided URL or duration.
-async function ensureDuration(admin: Admin, id: number, version: number) {
+async function ensureDuration(admin: Admin, id: number, version: number, signal: AbortSignal) {
   const { data } = await admin.from("tracks").select("audio_url, created_by, duration_ms")
     .eq("id", id).eq("status", "published").eq("audio_version", version).maybeSingle();
   if (!data) return false;
   if (data.duration_ms > 0) return true;
   const path = ownedAssetPath(data.audio_url, data.created_by, "audio");
   if (!path) return false;
-  const { data: file } = await admin.storage.from(TRACK_ASSETS_BUCKET).download(path);
+  const file = process.env.NEXT_PUBLIC_TRACK_STORAGE === "oss"
+    ? await (await streamAsset({ method: "GET", headers: new Headers(), signal }, await hongKongBucket(), path)).blob()
+    : (await admin.storage.from(TRACK_ASSETS_BUCKET).download(path)).data;
   if (!file?.size || file.size > MAX_AUDIO_SIZE) return false;
   const { format } = await parseBuffer(new Uint8Array(await file.arrayBuffer()),
     { path, size: file.size }, { duration: true, skipCovers: true });
@@ -61,7 +65,7 @@ export async function POST(request: NextRequest) {
       ...identity, p_track: body.id, p_version: body.version,
     });
     if (error) return rejected(error);
-    if (!await ensureDuration(admin, body.id, body.version).catch(() => false)) return failure(422);
+    if (!await ensureDuration(admin, body.id, body.version, request.signal).catch(() => false)) return failure(422);
     return NextResponse.json({ session }, { headers: response.headers });
   }
   if (body.type === "progress" && typeof body.session === "string" && uuid.test(body.session)) {

@@ -7,12 +7,11 @@ import { useRouter } from "next/navigation";
 import { CoverCropper } from "@/components/cover-cropper";
 import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
-import { TRACK_ASSETS_BUCKET } from "@/utils/supabase/config";
+import { uploadAsset, removeAssets } from "@/utils/asset-client";
 import {
   AUDIO_ACCEPT,
   COVER_ACCEPT,
   formatFileSize,
-  sanitizeFileName,
   validateAudioFile,
   validateCoverFile,
 } from "@/utils/track-assets";
@@ -175,66 +174,23 @@ export default function UploadPage() {
     setIsUploading(true);
     const uploadedAssetPaths: string[] = [];
 
-    const cleanupUploadedAssets = async () => {
-      if (uploadedAssetPaths.length === 0) {
-        return "";
-      }
+    const cleanupUploadedAssets = async () =>
+      (await removeAssets(supabase, uploadedAssetPaths))?.message;
 
-      const { error } = await supabase.storage
-        .from(TRACK_ASSETS_BUCKET)
-        .remove([...new Set(uploadedAssetPaths)]);
-
-      return error ? `已上传文件清理失败：${error.message}` : "";
-    };
-
-    const safeAudioName = sanitizeFileName(audio.name);
-    const audioPath = `audio/${user.id}/${crypto.randomUUID()}-${safeAudioName}`;
-
-    const { error: audioUploadError } = await supabase.storage
-      .from(TRACK_ASSETS_BUCKET)
-      .upload(audioPath, audio, {
-        cacheControl: "3600",
-        contentType: audio.type || "audio/mpeg",
-        upsert: false,
-      });
-
-    if (audioUploadError) {
-      setIsUploading(false);
-      setFeedback(`音频上传失败：${audioUploadError.message}`, "error");
-      return;
-    }
-
-    uploadedAssetPaths.push(audioPath);
-
+    let audioPath: string;
     let coverUrl: string | null = null;
-
-    if (cover) {
-      const safeCoverName = sanitizeFileName(cover.name);
-      const coverPath = `covers/${user.id}/${crypto.randomUUID()}-${safeCoverName}`;
-
-      const { error: coverUploadError } = await supabase.storage
-        .from(TRACK_ASSETS_BUCKET)
-        .upload(coverPath, cover, {
-          cacheControl: "3600",
-          contentType: cover.type || "image/jpeg",
-          upsert: false,
-      });
-
-      if (coverUploadError) {
-        const cleanupMessage = await cleanupUploadedAssets();
-        setIsUploading(false);
-        setFeedback(
-          `封面上传失败：${coverUploadError.message}。已尝试清理此前上传的音频文件。${
-            cleanupMessage ? ` ${cleanupMessage}` : ""
-          }`,
-          "error"
-        );
-        return;
+    try {
+      audioPath = await uploadAsset(supabase, "audio", user.id, audio);
+      uploadedAssetPaths.push(audioPath);
+      if (cover) {
+        coverUrl = await uploadAsset(supabase, "covers", user.id, cover);
+        uploadedAssetPaths.push(coverUrl);
       }
-
-      uploadedAssetPaths.push(coverPath);
-
-      coverUrl = coverPath;
+    } catch (error) {
+      const cleanup = await cleanupUploadedAssets();
+      setIsUploading(false);
+      setFeedback([error instanceof Error ? error.message : "上传失败。", cleanup].join(" "), "error");
+      return;
     }
 
     const { data: insertedTrack, error: insertError } = await supabase
