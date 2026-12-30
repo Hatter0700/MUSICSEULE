@@ -16,7 +16,7 @@ import {
   validateCoverFile,
 } from "@/utils/track-assets";
 
-type GuardState = "loading" | "allowed" | "blocked";
+type GuardState = "loading" | "allowed" | "blocked" | "activate";
 type FeedbackTone = "success" | "error" | "";
 
 function getFileTypeLabel(file: File) {
@@ -98,9 +98,8 @@ export default function UploadPage() {
       const { role } = await getViewerRole(supabase, user);
 
       if (role !== "artist") {
-        setGuardState("blocked");
-        setGuardMessage("这里只有音乐人可以进入，正在返回首页...");
-        router.replace("/");
+        setGuardState("activate");
+        setGuardMessage("开通后可发布和管理自己的作品，也可以继续听歌、评论和给其他音乐人评分。");
         return;
       }
 
@@ -109,6 +108,18 @@ export default function UploadPage() {
 
     void checkAccess();
   }, [router, supabase]);
+
+  const activateArtist = async () => {
+    setGuardState("loading");
+    setGuardMessage("正在开通音乐人身份…");
+    const { error } = await supabase.rpc("enable_artist");
+    if (error) {
+      setGuardState("activate");
+      setGuardMessage("暂时无法开通，请稍后再试。");
+      return;
+    }
+    window.location.reload();
+  };
 
   const handleUpload = async () => {
     setFeedback("", "");
@@ -193,10 +204,6 @@ export default function UploadPage() {
 
     uploadedAssetPaths.push(audioPath);
 
-    const {
-      data: { publicUrl: audioUrl },
-    } = supabase.storage.from(TRACK_ASSETS_BUCKET).getPublicUrl(audioPath);
-
     let coverUrl: string | null = null;
 
     if (cover) {
@@ -225,11 +232,7 @@ export default function UploadPage() {
 
       uploadedAssetPaths.push(coverPath);
 
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from(TRACK_ASSETS_BUCKET).getPublicUrl(coverPath);
-
-      coverUrl = publicUrl;
+      coverUrl = coverPath;
     }
 
     const { data: insertedTrack, error: insertError } = await supabase
@@ -239,7 +242,7 @@ export default function UploadPage() {
         artist_name: artist.trim(),
         description: desc.trim() || null,
         cover_url: coverUrl,
-        audio_url: audioUrl,
+        audio_url: audioPath,
         status: "published",
         created_by: user.id,
         rights_confirmed: true,
@@ -287,11 +290,12 @@ export default function UploadPage() {
 
           <section className="guard-panel">
             <p className="guard-label">ARTIST ACCESS</p>
-            <h1>正在检查上传权限</h1>
+            <h1>{guardState === "activate" ? "开通音乐人身份" : "上传工作台"}</h1>
             <p>{guardMessage}</p>
-            <Link href="/login" className="back-link">
-              返回登录页
-            </Link>
+            {guardState === "activate" ? (
+              <button className="btn btn-primary" type="button" onClick={activateArtist}>开通并开始发布</button>
+            ) : guardState === "blocked" && <Link href="/login" className="back-link">返回登录页</Link>}
+            <Link href="/" className="back-link">返回首页</Link>
           </section>
         </main>
 

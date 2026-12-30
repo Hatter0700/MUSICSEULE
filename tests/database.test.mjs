@@ -1,0 +1,228 @@
+import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { schema } from "../scripts/schema.mjs";
+
+const artist = "11111111-1111-4111-8111-111111111111";
+const fan = "22222222-2222-4222-8222-222222222222";
+const guest = "guest-key";
+const bootstrap = `
+  create role authenticated;
+  create role anon;
+  create role service_role bypassrls;
+  create schema auth;
+  create schema storage;
+  create table auth.users (id uuid primary key);
+  create function auth.uid() returns uuid language sql stable as $$
+    select nullif(current_setting('test.uid',true),'')::uuid
+  $$;
+  create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects(bucket_id text, name text, owner_id text, owner uuid, metadata jsonb, primary key(bucket_id,name));
+  alter table storage.objects enable row level security;
+  grant usage on schema auth, storage to anon, authenticated, service_role;
+  grant all on storage.objects to anon, authenticated;
+  insert into auth.users values ('${artist}'), ('${fan}');
+`;
+
+test("schema snapshot matches versioned migrations", () => {
+  assert.equal(readFileSync("supabase/schema.sql", "utf8").replaceAll("\r\n","\n"), schema());
+});
+
+test("PostgreSQL access rules, event ingestion and ranking", async t => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  t.after(() => db.close());
+  const run = sql => db.exec(sql);
+  const value = async sql => Object.values((await db.query(sql)).rows[0])[0];
+  const as = (role = "postgres", id = "") => run(`reset role; set test.uid = '${id}'; set role ${role};`);
+  const denied = sql => assert.rejects(run(sql), /permission denied|row-level security|before rating|Invalid|unavailable|expired|Rate limited/);
+  const asset = (user, filename, type = "audio/mpeg", size = 123) => `insert into storage.objects
+    (bucket_id,name,owner_id,metadata) values ('track-assets','${filename}','${user}',
+      '{"mimetype":"${type}","size":${size}}')`;
+  await run(bootstrap);
+  await run(schema());
+  await run(schema());
+
+  await t.test("listener registration, explicit activation and restricted uploads", async () => {
+    await as("authenticated", fan);
+    await denied(`insert into public.profiles(user_id,role) values ('${fan}','artist')`);
+    await run(`insert into public.profiles(user_id) values ('${fan}')`);
+    await denied("update public.profiles set role='artist'");
+    await denied(asset(fan, `audio/${fan}/clip.mp3`));
+    await as("authenticated", artist);
+    await run("select public.enable_artist()");
+    await denied(asset(artist, `audio/${fan}/clip.mp3`));
+    await denied(asset(artist, `audio/${artist}/clip.exe`));
+    await run(asset(artist, `audio/${artist}/one.mp3`));
+    await run(asset(artist, `audio/${artist}/two.mp3`));
+    await run(asset(artist, `covers/${artist}/large.png`, "image/png", 5242881));
+    await run(`insert into public.tracks(title, artist_name, audio_url, created_by, rights_confirmed)
+      values ('Track','Artist','audio/${artist}/one.mp3','${artist}',true)`);
+    await denied(`update public.tracks set cover_url='covers/${artist}/large.png'`);
+    await denied("update public.tracks set duration_ms=1");
+    await run(`delete from storage.objects where name='audio/${artist}/one.mp3'`);
+    assert.equal(await value("select count(*) from storage.objects"), 2);
+    await as();
+    assert.equal(await value("select count(*) from storage.objects"), 3);
+    await as("anon");
+    assert.equal(await value("select count(*) from storage.objects"), 0);
+    await as();
+    await run("update public.tracks set duration_ms=100000");
+    assert.equal(await value("select public from storage.buckets"), false);
+  });
+
+  await t.test("comments and moderation belong to different principals", async () => {
+    await as("authenticated", fan);
+    await run(`insert into public.track_comments(track_id,user_id,content) values (1,'${fan}','Nice')`);
+    await run("update public.track_comments set content='Thanks'");
+    await denied("update public.track_comments set moderation_status='approved'");
+    await as();
+    await run("update public.track_comments set status='hidden'");
+    await as("authenticated", fan);
+    await denied("update public.track_comments set status='visible'");
+    assert.equal(await value("select count(*) from public.track_comments"), 0);
+    await run("update public.tracks set status='draft' where id=1");
+    assert.equal(await value("select status from public.tracks"),"published");
+  });
+
+  const start = (actor, user) => value(`select public.start_playback('${actor}',${user ? "'" + user + "'" : "null"},1,1)`);
+  const report = (actor, session, ranges) => value(`select public.report_playback('${actor}','${session}','${JSON.stringify(ranges)}')`);
+  const elapse = async () => {
+    await as();
+    await run("update public.playback_sessions set started_at = now()-interval '105 seconds'");
+    await as("service_role");
+  };
+  const heartbeat = async (actor, session, ranges) => {
+    await as();
+    await run("update public.playback_sessions set last_report_at = now()-interval '15 seconds'");
+    await as("service_role");
+    return report(actor,session,ranges);
+  };
+  const listen = async (actor, session, ranges) => {
+    let result;
+    for (let i=0; i<7; i++) result = await heartbeat(actor,session,ranges);
+    return result;
+  };
+  await t.test("deny direct writes, guest plays and impressions never affect rank", async () => {
+    for (const role of ["anon","authenticated"]) {
+      await as(role, role === "anon" ? "" : fan);
+      for (const table of ["track_impressions","track_play_events","track_listens","track_ratings","playback_sessions"]) {
+        await denied("insert into public." + table + " default values");
+      }
+      await denied("select public.start_playback('actor',null,1,1)");
+    }
+    await denied("select public.rate_track(1,1,8)");
+    await as("service_role");
+    const session = await start(guest,null);
+    await elapse();
+    assert.equal((await report(guest,session,[[0,100000]])).effective,false);
+    assert.equal((await listen(guest,session,[[0,100000]])).eligible,false);
+    await run(`select public.record_impressions('${guest}',null,array[1]::bigint[],'home')`);
+    await as("anon");
+    assert.equal(await value("select play_count from track_play_stats"),1);
+    assert.equal(await value("select play_count + impression_count from track_recommendation_scores"),0);
+  });
+  await t.test("real elapsed time, skipped and repeated segments, dedup and versioned ratings", async () => {
+    await as("service_role");
+    const s = await start(fan,fan);
+    assert.equal((await report(fan,s,[[0,100000]])).effective,false);
+    await elapse();
+    assert.equal((await report(fan,s,[[99000,100000]])).eligible,false);
+    assert.equal((await listen(fan,s,[[0,45000],[1000,45000],[90000,100000]])).eligible,false);
+    assert.equal((await listen(fan,s,[[0,45000],[55000,100000]])).eligible,true);
+    const again = await start(fan,fan);
+    await elapse();
+    assert.equal((await listen(fan,again,[[0,100000]])).eligible,true);
+    for (let i=0; i<2; i++) await run(`select public.record_impressions('${fan}','${fan}',array[1,1]::bigint[],'home')`);
+    await as("authenticated",fan);
+    await run("select public.enable_artist(); select public.rate_track(1,1,7.5); select public.rate_track(1,1,8)");
+    await denied("select public.rate_track(1,1,10.1)");
+    assert.equal(await value("select count(*) from track_listens"),1);
+    assert.equal(await value("select play_count from track_play_stats"),2);
+    assert.deepEqual((await db.query("select play_count,impression_count,rating_count from track_recommendation_scores")).rows[0],
+      { play_count:1, impression_count:1, rating_count:1 });
+    await as("authenticated",artist);
+    await denied("select public.rate_track(1,1,10)");
+    await run(`update public.tracks set audio_url='audio/${artist}/two.mp3'`);
+    assert.equal(await value("select audio_version from tracks"),2);
+    assert.equal(await value("select duration_ms from tracks"),null);
+    await as("authenticated",fan);
+    assert.equal(await value("select count(*) from track_ratings"),0);
+    await denied("select public.rate_track(1,2,8)");
+    await as("service_role");
+    await denied(`select public.report_playback('${fan}','${again}','[[0,100000]]')`);
+  });
+  await t.test("short works, owner exclusion, explicit version and quota enforcement", async () => {
+    await as();
+    await run("update public.tracks set duration_ms = 10000");
+    await as("service_role");
+    const session = await value(`select public.start_playback('owner','${artist}',1,2)`);
+    await elapse();
+    assert.equal((await report("owner",session,[[0,10000]])).eligible,false);
+    const second = await value(`select public.start_playback('fan','${fan}',1,2)`);
+    await elapse();
+    assert.equal((await report("fan",second,[[0,8999]])).effective,false);
+    assert.equal((await heartbeat("fan",second,[[0,9000]])).eligible,true);
+    await as("authenticated",fan);
+    assert.equal(await value("select play_count from track_play_stats"),1);
+    await denied("select public.rate_track(1,1,8)");
+    await run("select public.rate_track(1,2,6)");
+    await as();
+    assert.equal(await value("select count(*) from track_ratings"),2);
+    await as("service_role");
+    const batch = "select public.record_impressions('burst',null,array_fill(1::bigint,array[40]),'home')";
+    await run([batch,batch,batch].join(";"));
+    await denied(batch);
+  });
+  await t.test("platform block, owner cannot undo and guest cannot see it", async () => {
+    await as("service_role");
+    await run("update tracks set status='blocked'");
+    await as("authenticated",artist);
+    await run("update tracks set status='published' where id=1");
+    assert.equal(await value("select status from tracks"),"blocked");
+    await denied(`insert into public.tracks(title, artist_name, audio_url, created_by, rights_confirmed)
+      values ('Duplicate','Artist','audio/${artist}/two.mp3','${artist}',true)`);
+    await as("anon");
+    assert.equal(await value("select count(*) from tracks"),0);
+    await as("service_role");
+    await run("update tracks set status='draft'");
+    await as("authenticated",artist);
+    await run("update tracks set status='published'");
+    assert.equal(await value("select status from tracks"),"published");
+    await as("service_role");
+    await denied("select public.record_impressions('many',null,array_fill(1::bigint,array[41]),'home')");
+  });
+});
+
+test("upgrade 1d1e840 without deleting existing tracks, assets or user history", async t => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  t.after(() => db.close());
+  await db.exec(bootstrap);
+  const old = process.env.MUSICSEULE_UPGRADE_REF;
+  const baseline = old
+    ? execFileSync("git", ["show", old + ":supabase/schema.sql"], { encoding: "utf8" })
+    : readFileSync("supabase/migrations/20261224000000_baseline.sql", "utf8");
+  await db.exec(baseline);
+  await db.exec(`
+    insert into public.profiles(user_id, role) values ('${artist}','artist');
+    insert into public.tracks(title, artist_name, audio_url, created_by, rights_confirmed)
+    values ('Legacy','Artist','https://example.invalid/storage/v1/object/public/track-assets/audio/${artist}/one.mp3','${artist}',true);
+    insert into public.track_listens(track_id,user_id) values (1,'${fan}');
+    insert into public.track_ratings(track_id,user_id,score) values (1,'${fan}',9);
+    insert into public.track_play_events(track_id,user_id) values (1,'${fan}');
+    insert into public.track_impressions(track_id,user_id) values (1,'${fan}');
+    insert into storage.objects(bucket_id,name,owner_id) values ('track-assets','audio/${artist}/one.mp3','${artist}');
+  `);
+  const upgrade = schema().slice(schema().indexOf("-- 20261225000100"));
+  await db.exec("begin;\n" + upgrade);
+  await db.exec(schema());
+  for (const table of ["tracks", "track_ratings", "track_listens", "track_play_events", "track_impressions", "storage.objects"]) {
+    assert.equal((await db.query("select count(*) from " + table)).rows[0].count, 1);
+  }
+  await db.exec(`set test.uid = '${fan}'; set role authenticated;`);
+  const { rows } = await db.query("select rating_count, play_count, impression_count from track_recommendation_scores");
+  assert.deepEqual(rows,[{ rating_count:0, play_count:0, impression_count:0 }]);
+  await assert.rejects(db.exec("select public.rate_track(1,1,10)"),/before rating/);
+});

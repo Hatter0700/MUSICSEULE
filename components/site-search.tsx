@@ -173,6 +173,7 @@ function Header({ keyword, artistId }: { keyword: string; artistId: string }) {
               <strong>{viewer.name}</strong>
               <small>{isArtist ? "音乐人" : "听众"}{viewer.isAdmin && " · 管理员"}</small>
               <Link href="/playlists" className={styles.mobileLink}><ListMusic />我的歌单</Link>
+              {!isArtist && <Link href="/upload" className={styles.menuLink}><Upload />开通音乐人</Link>}
               {isArtist && (
                 <>
                   <Link href="/upload" className={styles.mobileLink}><Upload />上传音乐</Link>

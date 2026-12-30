@@ -1,5 +1,6 @@
 "use client";
 
+import { coverSrc } from "@/utils/media";
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { StatusTag } from "@/components/status-tag";
@@ -42,7 +43,7 @@ export default function ArtistPage({
 
       const { data: trackData, error } = await supabase
         .from("tracks")
-        .select("id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by")
+        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by")
         .eq("created_by", id)
         .eq("status", "published")
         .order("created_at", { ascending: false });
@@ -216,7 +217,7 @@ export default function ArtistPage({
                       { label: formatScore(track.ratingAverage), tone: track.ratingAverage === null ? "muted" : "rating" },
                       { label: `${track.playCount} 次播放`, tone: "muted" },
                     ]}
-                    coverUrl={track.cover_url}
+                    coverUrl={coverSrc(track)}
                     description={track.description}
                     href={`/tracks/${track.id}`}
                     metaLabel={new Date(track.created_at).toLocaleDateString()}

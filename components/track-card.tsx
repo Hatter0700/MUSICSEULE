@@ -12,6 +12,7 @@ type TrackCardBadge = {
 };
 
 type TrackCardProps = {
+  impressionId?: number;
   artistHref?: string;
   artistName: string;
   badges?: TrackCardBadge[];
@@ -25,6 +26,7 @@ type TrackCardProps = {
 };
 
 export function TrackCard({
+  impressionId,
   artistHref,
   artistName,
   badges = [],
@@ -83,13 +85,14 @@ export function TrackCard({
   return (
     <article
       ref={cardRef}
+      data-impression={impressionId}
       className={`music-track-card card card-interactive ${className}`.trim()}
       data-reveal
       style={style}
     >
       <div className="music-track-cover">
         {coverUrl && !coverFailed ? (
-          <Image
+          <Image unoptimized
             src={coverUrl}
             alt={`${safeTitle} cover`}
             width={900}

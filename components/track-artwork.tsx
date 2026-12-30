@@ -35,7 +35,7 @@ export function TrackArtwork({
   }
 
   return (
-    <Image
+    <Image unoptimized
       src={safeSrc}
       alt={alt}
       width={width}

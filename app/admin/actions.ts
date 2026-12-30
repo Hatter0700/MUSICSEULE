@@ -1,5 +1,6 @@
 "use server";
 
+import { ownedAssetPath } from "@/utils/track-assets";
 import { revalidatePath } from "next/cache";
 import { createServiceRoleSupabaseClient, getAdminEmails } from "@/utils/supabase/admin";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
@@ -42,38 +43,20 @@ function revalidateAdminViews(trackId: number) {
   revalidatePath(`/tracks/${trackId}`);
 }
 
-function extractStoragePath(fileUrl: string | null) {
-  if (!fileUrl) {
-    return null;
-  }
-
-  const publicPrefix = `/storage/v1/object/public/${TRACK_ASSETS_BUCKET}/`;
-  const normalized = fileUrl.trim();
-
-  if (normalized.startsWith("audio/") || normalized.startsWith("covers/")) {
-    return normalized;
-  }
-
-  const prefixIndex = normalized.indexOf(publicPrefix);
-
-  if (prefixIndex === -1) {
-    return null;
-  }
-
-  return normalized.slice(prefixIndex + publicPrefix.length);
-}
-
 export async function updateAdminTrackStatus(
   trackId: number,
-  nextStatus: TrackStatus
+  nextStatus: Exclude<TrackStatus, "published">
 ): Promise<AdminActionResult> {
   try {
     const serviceRoleClient = await requireAdminAccess();
 
+    if (nextStatus !== "blocked" && nextStatus !== "draft") throw new Error("无效的审核操作。");
     const { error } = await serviceRoleClient
       .from("tracks")
       .update({ status: nextStatus })
-      .eq("id", trackId);
+      .eq("id", trackId)
+      .in("status", nextStatus === "blocked" ? ["draft", "published"] : ["blocked"])
+      .select("id").single();
 
     if (error) {
       throw new Error(error.message);
@@ -83,7 +66,7 @@ export async function updateAdminTrackStatus(
 
     return {
       success: true,
-      message: nextStatus === "draft" ? "作品已下架。" : "作品已重新发布。",
+      message: nextStatus === "blocked" ? "作品已封禁。" : "已解除封禁，作品已转为草稿。",
     };
   } catch (error) {
     return {
@@ -99,7 +82,7 @@ export async function deleteAdminTrack(trackId: number): Promise<AdminActionResu
 
     const { data: track, error: trackError } = await serviceRoleClient
       .from("tracks")
-      .select("id, audio_url, cover_url")
+      .select("id, created_by, audio_url, cover_url")
       .eq("id", trackId)
       .maybeSingle();
 
@@ -111,7 +94,10 @@ export async function deleteAdminTrack(trackId: number): Promise<AdminActionResu
       throw new Error("没有找到要删除的作品。");
     }
 
-    const assetPaths = [extractStoragePath(track.audio_url), extractStoragePath(track.cover_url)].filter(
+    const assetPaths = [
+      ownedAssetPath(track.audio_url, track.created_by, "audio"),
+      ownedAssetPath(track.cover_url, track.created_by, "covers"),
+    ].filter(
       (path): path is string => Boolean(path)
     );
 

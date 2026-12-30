@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { createClient } from "@/utils/supabase/client";
-import { ensureUserProfile, getMetadataRole } from "@/utils/supabase/auth";
+import { ensureUserProfile } from "@/utils/supabase/auth";
 import type { ProfileRole } from "@/utils/supabase/config";
 
 type Viewer = {
@@ -57,7 +57,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
         setViewer({
           id: user.id,
           name: data?.display_name?.trim() || user.email?.split("@")[0] || "我的账户",
-          role: data?.role ?? getMetadataRole(user),
+          role: data?.role ?? "listener",
           avatar: data?.avatar_url || null,
           isAdmin: false,
         });

@@ -1,5 +1,6 @@
 "use client";
 
+import { audioSrc, coverSrc } from "@/utils/media";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import {
 } from "@/components/player-icons";
 import { StatusTag } from "@/components/status-tag";
 import { TrackArtwork } from "@/components/track-artwork";
+import { usePlayback, type PlaybackResult } from "@/components/use-playback";
 import { TrackPlayer } from "@/components/track-player";
 import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
@@ -58,7 +60,7 @@ function normalizeScoreInput(value: string) {
   const limitedInteger = integerPart.slice(0, 2);
   const limitedDecimal = decimalPart.slice(0, 1);
 
-  return limitedDecimal ? `${limitedInteger}.${limitedDecimal}` : limitedInteger;
+  return sanitized.includes(".") ? `${limitedInteger}.${limitedDecimal}` : limitedInteger;
 }
 
 function parseScoreValue(value: string) {
@@ -96,7 +98,7 @@ export default function TrackDetailPage({
   const [averageScore, setAverageScore] = useState<number | null>(null);
   const [playCount, setPlayCount] = useState(0);
   const [uniqueListenerCount, setUniqueListenerCount] = useState(0);
-  const [scoreInput, setScoreInput] = useState("9.5");
+  const [scoreInput, setScoreInput] = useState("");
   const [showRatingPanel, setShowRatingPanel] = useState(false);
   const [isSavingRating, setIsSavingRating] = useState(false);
   const [ratingMessage, setRatingMessage] = useState("");
@@ -137,6 +139,7 @@ export default function TrackDetailPage({
 
     setOwnRating(myRating);
 
+    if (!myRating) setScoreInput("");
     if (myRating) {
       setScoreInput(Number(myRating.score).toFixed(1));
       setShowRatingPanel(true);
@@ -224,7 +227,7 @@ export default function TrackDetailPage({
     async (artistId: string) => {
       const { data, error } = await supabase
         .from("tracks")
-        .select("id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by")
+        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by")
         .eq("created_by", artistId)
         .eq("status", "published")
         .neq("id", trackId)
@@ -292,7 +295,7 @@ export default function TrackDetailPage({
       const { data, error } = await supabase
         .from("playlist_tracks")
         .select(
-          "id, playlist_id, track_id, position, added_at, tracks(id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by)"
+          "id, playlist_id, track_id, position, added_at, tracks(id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by)"
         )
         .eq("playlist_id", playlistId)
         .order("position", { ascending: true })
@@ -304,7 +307,7 @@ export default function TrackDetailPage({
       }
 
       const items = ((data ?? []) as unknown as PlaylistTrackWithTrack[]).filter(
-        (item): item is PlaylistTrackItem => Boolean(item.tracks)
+        (item): item is PlaylistTrackItem => item.tracks?.status === "published"
       );
 
       setPlaylistItems(items);
@@ -366,7 +369,7 @@ export default function TrackDetailPage({
     setIsOwnerActing(true);
     setOwnerMessage("");
 
-    const { error } = await supabase.from("tracks").update({ status: nextStatus }).eq("id", track.id);
+    const { error } = await supabase.from("tracks").update({ status: nextStatus }).eq("id", track.id).select("id").single();
 
     setIsOwnerActing(false);
 
@@ -425,7 +428,7 @@ export default function TrackDetailPage({
       const trackResponse = await supabase
         .from("tracks")
         .select(
-          "id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by"
+          "id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by"
         )
         .eq("id", trackId)
         .single();
@@ -470,58 +473,31 @@ export default function TrackDetailPage({
       return;
     }
 
-    audio.load();
-
     if (isPlaylistPlaying) {
       void audio.play().catch(() => setIsPlaylistPlaying(false));
     }
   }, [currentPlaylistItem, isPlaylistPlaying]);
 
-  const handleAudioEnded = async () => {
-    const completedAt = new Date().toISOString();
-    const { error: playEventError } = await supabase.from("track_play_events").insert({
-      track_id: trackId,
-      user_id: viewerId,
-      completed_at: completedAt,
-    });
-
-    if (playEventError) {
-      setRatingMessage(`播放次数记录失败：${playEventError.message}`);
-    } else {
-      await refreshPlayStats();
-    }
-
-    if (viewerRole !== "listener" || !viewerId) {
+  const handlePlayback = (id: number, result: PlaybackResult | null) => {
+    if (!result) {
+      setRatingMessage("暂时无法验证这次聆听。请刷新页面后重试。");
       return;
     }
-
-    const { error } = await supabase.from("track_listens").upsert(
-      {
-        track_id: trackId,
-        user_id: viewerId,
-        completed_at: completedAt,
-      },
-      {
-        onConflict: "track_id,user_id",
-      }
-    );
-
-    if (error) {
-      setRatingMessage(`记录播放完成失败：${error.message}`);
-      return;
+    if (id !== trackId) return;
+    if (result.effective) void refreshPlayStats();
+    if (result.eligible && !isTrackOwner && viewerId) {
+      setHasCompletedListen(true);
+      setShowRatingPanel(true);
+      setRatingMessage(ownRating ? "你可以继续修改评分。" : "已听完这首歌，可以评分了。");
     }
-
-    setHasCompletedListen(true);
-    setShowRatingPanel(true);
-    setRatingMessage(
-      ownRating
-        ? "你已经获得评分资格，现在可以继续修改评分。"
-        : "你已经完整听完这首歌，现在可以为它评分。"
-    );
   };
 
+  const finishPlaylistReport = usePlayback(
+    playlistAudioRef, loading ? null : currentPlaylistItem?.tracks ?? null, handlePlayback
+  );
+
   const handleSaveRating = async () => {
-    if (viewerRole !== "listener" || !viewerId || !hasCompletedListen) {
+    if (!track || isTrackOwner || !viewerId || !hasCompletedListen) {
       return;
     }
 
@@ -535,15 +511,10 @@ export default function TrackDetailPage({
     setIsSavingRating(true);
     setRatingMessage("");
 
-    const payload = {
-      track_id: trackId,
-      user_id: viewerId,
-      score: parsedScore,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { error } = await supabase.from("track_ratings").upsert(payload, {
-      onConflict: "track_id,user_id",
+    const { error } = await supabase.rpc("rate_track", {
+      p_track: trackId,
+      p_version: track.audio_version,
+      p_score: parsedScore,
     });
 
     setIsSavingRating(false);
@@ -586,8 +557,6 @@ export default function TrackDetailPage({
         track_id: trackId,
         user_id: viewerId,
         content,
-        status: "visible",
-        moderation_status: "not_required",
       })
       .select(
         "id, track_id, user_id, content, status, moderation_status, moderation_reason, created_at, updated_at"
@@ -734,23 +703,7 @@ export default function TrackDetailPage({
       return;
     }
 
-    const completedAt = new Date().toISOString();
-    await supabase.from("track_play_events").insert({
-      track_id: currentPlaylistItem.track_id,
-      user_id: viewerId,
-      completed_at: completedAt,
-    });
-
-    if (viewerRole === "listener" && viewerId) {
-      await supabase.from("track_listens").upsert(
-        {
-          track_id: currentPlaylistItem.track_id,
-          user_id: viewerId,
-          completed_at: completedAt,
-        },
-        { onConflict: "track_id,user_id" }
-      );
-    }
+    await finishPlaylistReport();
 
     if (playlistMode === "repeat-one") {
       const audio = playlistAudioRef.current;
@@ -765,18 +718,18 @@ export default function TrackDetailPage({
   };
 
   const renderRatingAction = () => {
-    if (viewerRole === "artist") {
-      return <p className="rating-note">音乐人账号不能参与评分，但可以查看这首歌的平均分。</p>;
+    if (isTrackOwner) {
+      return <p className="rating-note">你可以查看听众反馈，不能给自己的作品评分。</p>;
     }
 
     if (viewerRole === "guest") {
-      return <p className="rating-note">登录普通用户账号后，完整播放一遍就能获得这首歌的评分资格。</p>;
+      return <p className="rating-note">登录后听完这首歌，即可评分。</p>;
     }
 
     if (!hasCompletedListen) {
       return (
         <p className="rating-note">
-          普通用户需要先把这首歌完整播放一遍。听完后，这个账号就可以一直评分和修改评分。
+          听过当前音频至少 90% 后即可评分。跳过的部分和重复播放的片段不会累加。
         </p>
       );
     }
@@ -800,7 +753,7 @@ export default function TrackDetailPage({
           <div className="rating-panel">
             <div className="panel-copy">
               <h3>{ownRating ? "修改我的评分" : "为这首歌评分"}</h3>
-              <p>请输入 0.1 到 10 的分数，并保留 1 位小数，例如 9.5。</p>
+              <p>请输入 0.1 到 10 的分数，并保留 1 位小数。</p>
             </div>
 
             <label className="score-label" htmlFor="track-score-input">
@@ -812,7 +765,7 @@ export default function TrackDetailPage({
               inputMode="decimal"
               value={scoreInput}
               onChange={(event) => setScoreInput(normalizeScoreInput(event.target.value))}
-              placeholder="例如 9.5"
+              placeholder="0.1 – 10"
               className="score-input"
             />
 
@@ -820,7 +773,7 @@ export default function TrackDetailPage({
               type="button"
               className="save-button"
               onClick={handleSaveRating}
-              disabled={isSavingRating}
+              disabled={isSavingRating || parseScoreValue(scoreInput) === null}
             >
               {isSavingRating ? "保存中..." : ownRating ? "更新评分" : "提交评分"}
             </button>
@@ -868,7 +821,7 @@ export default function TrackDetailPage({
                 <div className="cover-panel">
                   <div className="cover-shell">
                     <TrackArtwork
-                      src={track.cover_url}
+                      src={track.status === "blocked" ? null : coverSrc(track)}
                       alt={`${track.title} cover`}
                       className="cover-image"
                       width={1080}
@@ -913,13 +866,13 @@ export default function TrackDetailPage({
                       <strong className="stat-value">{ratingCount}</strong>
                     </div>
                     <div className="stat-card">
-                      <span className="stat-label">播放次数</span>
+                      <span className="stat-label">有效播放</span>
                       <strong className="stat-value">{playCount}</strong>
                     </div>
                     <div className="stat-card">
                       <span className="stat-label">我的评分</span>
                       <strong className="stat-value">
-                        {viewerRole === "listener" && ownRating
+                        {!isTrackOwner && ownRating
                           ? `${Number(ownRating.score).toFixed(1)} / 10`
                           : "--"}
                       </strong>
@@ -940,15 +893,16 @@ export default function TrackDetailPage({
                     </div>
 
                     <p className="section-copy">
-                      普通用户第一次完整播放后，会获得这首歌的评分资格。之后回到这里就能直接修改评分。
+                      播放满 30 秒计为有效播放，短作品听满 90% 即可。登录后听满 90% 可为他人的作品评分。
                     </p>
 
                     <TrackPlayer
                       key={track.id}
                       artistName={track.artist_name}
-                      audioUrl={track.audio_url}
-                      coverUrl={track.cover_url}
-                      onEnded={handleAudioEnded}
+                      audioUrl={track.status === "blocked" ? null : audioSrc(track)}
+                      coverUrl={coverSrc(track)}
+                      track={track}
+                      onResult={handlePlayback}
                       title={track.title}
                     />
                   </section>
@@ -986,7 +940,7 @@ export default function TrackDetailPage({
                           >
                             <div className="related-cover">
                               <TrackArtwork
-                                src={relatedTrack.cover_url}
+                                src={coverSrc(relatedTrack)}
                                 alt={`${relatedTrack.title} cover`}
                                 className="related-cover-image"
                                 compact
@@ -1086,7 +1040,7 @@ export default function TrackDetailPage({
                           <h2>作品管理</h2>
                         </div>
                         <StatusTag tone={track.status === "published" ? "published" : "draft"}>
-                          {track.status === "published" ? "已发布" : "草稿/下架"}
+                          {track.status === "published" ? "已发布" : track.status === "blocked" ? "平台封禁" : "草稿/下架"}
                         </StatusTag>
                       </div>
 
@@ -1104,13 +1058,13 @@ export default function TrackDetailPage({
                           onClick={() =>
                             handleOwnerStatusChange(track.status === "published" ? "draft" : "published")
                           }
-                          disabled={isOwnerActing}
+                          disabled={isOwnerActing || track.status === "blocked"}
                         >
                           {isOwnerActing
                             ? "处理中..."
                             : track.status === "published"
                               ? "下架作品"
-                              : "重新发布"}
+                              : track.status === "blocked" ? "平台封禁中" : "重新发布"}
                         </button>
                         <button
                           type="button"
@@ -1193,11 +1147,8 @@ export default function TrackDetailPage({
                             <p>{currentPlaylistItem?.tracks.title ?? "选择歌单后可在这里连续播放"}</p>
                           </div>
 
-                          <audio ref={playlistAudioRef} onEnded={handlePlaylistEnded}>
-                            {currentPlaylistItem && (
-                              <source src={currentPlaylistItem.tracks.audio_url} type="audio/mpeg" />
-                            )}
-                          </audio>
+                          <audio ref={playlistAudioRef} onEnded={handlePlaylistEnded}
+                            src={currentPlaylistItem ? audioSrc(currentPlaylistItem.tracks) : undefined} />
 
                           <div className="playlist-controls">
                             <button type="button" onClick={togglePlaylistPlayback} disabled={!currentPlaylistItem}>
@@ -1271,11 +1222,11 @@ export default function TrackDetailPage({
                         <strong>{ratingCount}</strong>
                       </div>
                       <div className="mini-card">
-                        <span>播放次数</span>
+                        <span>有效播放</span>
                         <strong>{playCount}</strong>
                       </div>
                       <div className="mini-card">
-                        <span>独立听众</span>
+                        <span>登录听众</span>
                         <strong>{uniqueListenerCount}</strong>
                       </div>
                     </div>
@@ -1298,7 +1249,7 @@ export default function TrackDetailPage({
                         <span>状态</span>
                         <strong>
                           <StatusTag tone={track.status === "published" ? "published" : "draft"}>
-                            {track.status === "published" ? "已发布" : "草稿/下架"}
+                            {track.status === "published" ? "已发布" : track.status === "blocked" ? "平台封禁" : "草稿/下架"}
                           </StatusTag>
                         </strong>
                       </div>

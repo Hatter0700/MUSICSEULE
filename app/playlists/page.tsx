@@ -1,5 +1,6 @@
 "use client";
 
+import { audioSrc, coverSrc } from "@/utils/media";
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +18,8 @@ import {
   TrashIcon,
 } from "@/components/player-icons";
 import { StatusTag } from "@/components/status-tag";
-import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
+import { usePlayback } from "@/components/use-playback";
+import { getSafeUser } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
 import type {
   PlaylistRecord,
@@ -25,7 +27,6 @@ import type {
   TrackRecord,
 } from "@/utils/supabase/config";
 
-type ViewerRole = "listener" | "artist";
 type PlayMode = "sequence" | "repeat-one" | "shuffle";
 
 type PlaylistTrackItem = PlaylistTrackWithTrack & {
@@ -44,7 +45,7 @@ const modeLabels: Record<PlayMode, string> = {
 };
 
 function normalizePlaylistItems(items: PlaylistTrackWithTrack[]) {
-  return items.filter((item): item is PlaylistTrackItem => Boolean(item.tracks));
+  return items.filter((item): item is PlaylistTrackItem => item.tracks?.status === "published");
 }
 
 function isDuplicatePlaylistTrackError(error: SupabaseLikeError | null) {
@@ -55,7 +56,6 @@ export default function PlaylistsPage() {
   const [supabase] = useState(() => createClient());
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
-  const [viewerRole, setViewerRole] = useState<ViewerRole>("listener");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("正在读取你的歌单...");
   const [playlists, setPlaylists] = useState<PlaylistRecord[]>([]);
@@ -98,7 +98,7 @@ export default function PlaylistsPage() {
       const { data, error } = await supabase
         .from("playlist_tracks")
         .select(
-          "id, playlist_id, track_id, position, added_at, tracks(id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by)"
+          "id, playlist_id, track_id, position, added_at, tracks(id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by)"
         )
         .eq("playlist_id", playlistId)
         .order("position", { ascending: true })
@@ -178,12 +178,10 @@ export default function PlaylistsPage() {
       }
 
       setViewerId(user.id);
-      const { role } = await getViewerRole(supabase, user);
-      setViewerRole(role);
 
       const { data: trackData, error: trackError } = await supabase
         .from("tracks")
-        .select("id, title, artist_name, description, cover_url, audio_url, status, created_at, created_by")
+        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by")
         .eq("status", "published")
         .order("created_at", { ascending: false });
 
@@ -208,8 +206,6 @@ export default function PlaylistsPage() {
     if (!audio || !currentItem) {
       return;
     }
-
-    audio.load();
 
     if (isPlaying) {
       void audio.play().catch(() => setIsPlaying(false));
@@ -386,29 +382,9 @@ export default function PlaylistsPage() {
     setMessage("歌单顺序已保存。");
   };
 
-  const recordCompletedPlay = async (trackId: number) => {
-    if (!viewerId) {
-      return;
-    }
-
-    const completedAt = new Date().toISOString();
-    await supabase.from("track_play_events").insert({
-      track_id: trackId,
-      user_id: viewerId,
-      completed_at: completedAt,
-    });
-
-    if (viewerRole === "listener") {
-      await supabase.from("track_listens").upsert(
-        {
-          track_id: trackId,
-          user_id: viewerId,
-          completed_at: completedAt,
-        },
-        { onConflict: "track_id,user_id" }
-      );
-    }
-  };
+  const finishReport = usePlayback(audioRef, loading ? null : currentItem?.tracks ?? null, (_, result) => {
+    if (!result) setMessage("暂时无法验证这次聆听，请刷新后重试。");
+  });
 
   const playAt = (index: number) => {
     if (!playlistItems[index]) {
@@ -465,7 +441,7 @@ export default function PlaylistsPage() {
       return;
     }
 
-    await recordCompletedPlay(currentItem.track_id);
+    await finishReport();
 
     if (playMode === "repeat-one") {
       const audio = audioRef.current;
@@ -616,8 +592,8 @@ export default function PlaylistsPage() {
                   <div className="now-playing">
                     <div className="now-cover">
                       {currentItem?.tracks.cover_url ? (
-                        <Image
-                          src={currentItem.tracks.cover_url}
+                        <Image unoptimized
+                          src={coverSrc(currentItem.tracks)!}
                           alt={`${currentItem.tracks.title} cover`}
                           width={160}
                           height={160}
@@ -633,9 +609,8 @@ export default function PlaylistsPage() {
                     </div>
                   </div>
 
-                  <audio ref={audioRef} onEnded={handleEnded}>
-                    {currentItem && <source src={currentItem.tracks.audio_url} type="audio/mpeg" />}
-                  </audio>
+                  <audio ref={audioRef} onEnded={handleEnded}
+                    src={currentItem ? audioSrc(currentItem.tracks) : undefined} />
 
                   <div className="controls">
                     <button type="button" onClick={playPrevious} disabled={playlistItems.length === 0} aria-label="上一首">
