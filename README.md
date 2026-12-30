@@ -4,11 +4,31 @@
 
 在 MUSICSEULE，音乐人可以独立发布作品，听众可以从一首歌走进创作者的主页。推荐会为新作和低曝光作品留出位置，让还没有被流量看见的音乐，也有机会被认真听见。
 
-![MUSICSEULE 发现首页：交互式推荐引擎与精选作品](docs/screenshots/discover.jpg)
+## 首页调频，把推荐调成你想听的样子
+
+想听刚发不久、还没多少人听过的歌？从「探索」切到「定制」，把新鲜度从 10% 拉到 **35%**。其余四项会按比例调整，推荐随之重排，你正在听的歌继续播放。
+
+![定制调频示例，五项权重合计 100%，新鲜度调至 35% 后《绿洲的夜》排在第一位](docs/screenshots/tuning-custom.jpg)
+
+**综合 · 探索**　同一批作品，在「综合」里先听到《缓慢的潮汐》。换到「探索」，首页还没向登录听众展示过的《下一个清晨》排到了第一位。
+
+<p align="center">
+  <a href="docs/screenshots/tuning-balanced.jpg"><img src="docs/screenshots/tuning-balanced.jpg" width="352" alt="综合模式，评分质量占 45%，首推《缓慢的潮汐》"></a>
+  <a href="docs/screenshots/tuning-explore.jpg"><img src="docs/screenshots/tuning-explore.jpg" width="352" alt="探索模式，低曝光补偿和探索各占 30%，首推《下一个清晨》"></a>
+</p>
+
+**口碑 · 新作**　「口碑」把 36 位听众评出 9.8 分的《城市折线》推到前面。「新作」则让刚发布的《屋顶花园》先开场。
+
+<p align="center">
+  <a href="docs/screenshots/tuning-quality.jpg"><img src="docs/screenshots/tuning-quality.jpg" width="352" alt="口碑模式，评分质量占 65%，首推《城市折线》"></a>
+  <a href="docs/screenshots/tuning-fresh.jpg"><img src="docs/screenshots/tuning-fresh.jpg" width="352" alt="新作模式，新鲜度占 55%，首推《屋顶花园》"></a>
+</p>
+
+> 以上五张截图来自 MUSICSEULE v0.3.0 开发版，使用同一组演示作品和数据。点击图片可查看大图。
 
 ## 产品一览
 
-**从封面开始探索。** 按歌名或音乐人 ID 找到作品，进入详情页试听，把喜欢的歌收进自己的歌单。
+**[从封面开始探索。](docs/screenshots/discover.jpg)** 按歌名或音乐人 ID 找到作品，进入详情页试听，把喜欢的歌收进自己的歌单。
 
 ![作品列表：独立音乐封面、音乐人、评分与试听入口](docs/screenshots/library.jpg)
 
