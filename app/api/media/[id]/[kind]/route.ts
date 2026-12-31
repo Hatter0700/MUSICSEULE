@@ -4,6 +4,7 @@ import { TRACK_ASSETS_BUCKET } from "@/utils/supabase/config";
 import { ownedAssetPath } from "@/utils/track-assets";
 import { hongKongBucket } from "@/utils/oss";
 import { streamAsset } from "@/utils/media-stream";
+import { seekIndex } from "@/utils/mp3-index";
 
 export const runtime = "nodejs";
 export { GET as HEAD };
@@ -34,6 +35,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!path) return missing();
   if (process.env.NEXT_PUBLIC_TRACK_STORAGE === "oss") {
     try {
+      if (kind === "audio" && new URL(request.url).searchParams.has("index")) {
+        if (track.status !== "published" || request.method !== "GET") return missing();
+        const index = await seekIndex(await hongKongBucket(), path);
+        return index ? Response.json(index, { headers: { "Cache-Control": "private, no-store" } }) : missing();
+      }
       return await streamAsset(request, await hongKongBucket(), path);
     } catch (error) {
       if ((error as { status?: number })?.status === 404) return missing();

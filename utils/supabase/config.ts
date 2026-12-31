@@ -22,6 +22,7 @@ export type TrackRecord = {
   cover_url: string | null;
   audio_url: string;
   audio_version: number;
+  duration_ms?: number | null;
   status: TrackStatus;
   created_at: string;
   created_by: string;

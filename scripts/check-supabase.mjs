@@ -33,7 +33,13 @@ check("media mode matches database", mode.data?.oss_only === (process.env.NEXT_P
 const privateAssets = await guest.from("oss_track_assets").select("path").limit(0);
 check("private OSS metadata", privateAssets.error?.code === "42501");
 check("private feedback", privateFeedback.error?.code === "42501");
+const privateFollows = await guest.from("artist_follows").select("artist_id").limit(0);
+check("private artist follows", privateFollows.error?.code === "42501");
+const { data: images } = await service.storage.getBucket("artist-images");
+check("artist images", images?.public === false && images.file_size_limit === 2097152 &&
+  images.allowed_mime_types?.join() === "image/jpeg");
 for (const [client, table, columns] of [
+  [guest,"artist_pages","artist_id,name,city,bio,genres,website,theme,avatar,banner,pinned_id,note"],
   [guest,"tracks","id,title,artist_name,status"],
   [guest,"track_play_stats","track_id,play_count,unique_listener_count"],
   [guest,"track_recommendation_scores","track_id,recommendation_score"],

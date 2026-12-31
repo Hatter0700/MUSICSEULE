@@ -1,6 +1,6 @@
 # MUSICSEULE
 
-**v0.2.4** · [香港部署、采购与验收](docs/v0.2.4.md) · [开放注册与邮件](docs/v0.2.3.md) · [探索与作品数据](docs/v0.2.2.md) · [产品迭代记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
+**v0.3.0 内测** · [音乐人主页与关注](docs/v0.3.0.md) · [香港部署、采购与验收](docs/v0.2.4.md) · [开放注册与邮件](docs/v0.2.3.md) · [产品迭代记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
 **为中国独立音乐，打开新的发现现场。**
 
@@ -11,6 +11,8 @@
 ## 产品一览
 
 **从封面开始探索。** 按歌名或音乐人名找到作品，点击封面上的播放按钮试听，把喜欢的歌收进自己的歌单。
+
+**从一首歌认识音乐人。** 打开音乐人主页，读自述、听自选作品。关注后，可在「我的关注」里找到他们的新歌。关注列表只有自己能看。
 
 **了解听众反馈。** 进入“我的作品”，查看每首歌的有效播放、完整聆听、评分、评论、歌单收藏和登录曝光。
 
@@ -90,7 +92,7 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 
 ## 技术栈
 
-- Next.js 16.2.3
+- Next.js 16.5.3
 - React 19
 - TypeScript
 - Tailwind CSS 4
@@ -122,7 +124,7 @@ npm ci
 
 ### Supabase 初始化
 
-已有 v0.2.3 实例先备份，再执行[媒体迁移](supabase/migrations/20261228141709_oss_track_assets.sql)。默认继续使用原存储。更早版本按下方顺序补齐历史迁移后再执行本次迁移。
+已有实例先备份，再按需补齐[主页迁移](supabase/migrations/20261228000100_artist_pages.sql)和[媒体迁移](supabase/migrations/20261228141709_oss_track_assets.sql)。两项迁移独立，已经执行的跳过。默认继续使用原存储。更早版本按下方顺序补齐历史迁移后再执行本次迁移。
 
 1. 在新 Supabase 项目的 SQL Editor 执行 [supabase/schema.sql](supabase/schema.sql)。脚本包含事务，可以重复执行。
 2. 确认 `track-assets` 是私有桶，配置 [Auth 的站点 URL、邮箱确认和发信服务](docs/v0.2.3.md#邮件链接)。

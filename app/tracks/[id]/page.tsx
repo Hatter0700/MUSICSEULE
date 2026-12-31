@@ -229,7 +229,7 @@ export default function TrackDetailPage({
     async (artistId: string) => {
       const { data, error } = await supabase
         .from("tracks")
-        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by")
+        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by, audio_mime_type, audio_file_size, duration_ms")
         .eq("created_by", artistId)
         .eq("status", "published")
         .neq("id", trackId)
@@ -422,7 +422,7 @@ export default function TrackDetailPage({
       const trackResponse = await supabase
         .from("tracks")
         .select(
-          "id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by"
+          "id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by, audio_mime_type, audio_file_size, duration_ms"
         )
         .eq("id", trackId)
         .single();
@@ -772,7 +772,7 @@ export default function TrackDetailPage({
                   <div className="meta-row">
                     <StatusTag tone="muted">歌曲 ID #{track.id}</StatusTag>
                     <Link href={`/artists/${track.created_by}`} className="meta-link tag-link-reset">
-                      <StatusTag tone="muted">音乐人 ID {track.created_by}</StatusTag>
+                      <StatusTag tone="muted">音乐人主页 ↗</StatusTag>
                     </Link>
                     <StatusTag tone="muted">
                       发布时间 {new Date(track.created_at).toLocaleString()}
@@ -1169,10 +1169,10 @@ export default function TrackDetailPage({
                         </strong>
                       </div>
                       <div className="info-row">
-                        <span>音乐人 ID</span>
+                        <span>音乐人主页</span>
                         <strong>
                           <Link href={`/artists/${track.created_by}`} className="info-link">
-                            {track.created_by}
+                            {track.artist_name}
                           </Link>
                         </strong>
                       </div>

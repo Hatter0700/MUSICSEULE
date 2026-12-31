@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CoverCropper } from "@/components/cover-cropper";
+import { useViewer } from "@/components/viewer-provider";
 import { getSafeUser, getViewerRole } from "@/utils/supabase/auth";
 import { createClient } from "@/utils/supabase/client";
 import { uploadAsset, removeAssets } from "@/utils/asset-client";
@@ -52,6 +53,7 @@ function CoverPreview({ file }: { file: File }) {
 }
 
 export default function UploadPage() {
+  const viewer = useViewer();
   const router = useRouter();
   const [supabase] = useState(() => createClient());
 
@@ -373,8 +375,11 @@ export default function UploadPage() {
                 变成正式发布。
               </h1>
               <p className="page-copy">
-                上传页更像一个作品发布工作台。你可以在这里整理标题、封面、音频和简介，然后把作品直接发布到平台首页。
+                选一张封面，写几句创作时的故事。发布后，听众就能从这首歌走进你的主页。
               </p>
+              {viewer?.role === "artist" && <Link className="secondary-link" href={"/artists/" + viewer.id}>
+                我的主页
+              </Link>}
 
               <div className="intro-metrics">
                 <div className="metric-card card card-compact">

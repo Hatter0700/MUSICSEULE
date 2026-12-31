@@ -4,7 +4,7 @@ import { loginHref } from "@/utils/navigation";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AudioLines, ListMusic, LogOut, Search, Shield, SlidersHorizontal, Upload, X } from "lucide-react";
+import { AudioLines, ContactRound, Heart, ListMusic, LogOut, Search, Shield, SlidersHorizontal, Upload, X } from "lucide-react";
 import { createClient } from "@/utils/supabase/client";
 import { useViewer } from "@/components/viewer-provider";
 import styles from "./site-search.module.css";
@@ -178,10 +178,12 @@ function Header({ path, keyword, artistId }: { path: string; keyword: string; ar
               <strong>{viewer.name}</strong>
               <small>{isArtist ? "音乐人" : "听众"}{viewer.isAdmin && " · 管理员"}</small>
               <Link href="/playlists" className={styles.mobileLink}><ListMusic />我的歌单</Link>
+              <Link href="/following" className={styles.menuLink}><Heart />我的关注</Link>
               {!isArtist && <Link href="/upload" className={styles.menuLink}><Upload />开通音乐人</Link>}
               {isArtist && (
                 <>
                   <Link href="/upload" className={styles.mobileLink}><Upload />上传音乐</Link>
+                  <Link href={"/artists/" + viewer.id} className={styles.menuLink}><ContactRound />我的主页</Link>
                   <Link href="/my-tracks" className={styles.menuLink}><AudioLines />我的作品</Link>
                 </>
               )}

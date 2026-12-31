@@ -92,7 +92,7 @@ export default function PlaylistsPage() {
       const { data, error } = await supabase
         .from("playlist_tracks")
         .select(
-          "id, playlist_id, track_id, position, added_at, tracks(id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by)"
+          "id, playlist_id, track_id, position, added_at, tracks(id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by, audio_mime_type, audio_file_size, duration_ms)"
         )
         .eq("playlist_id", playlistId)
         .order("position", { ascending: true })
@@ -172,7 +172,7 @@ export default function PlaylistsPage() {
 
       const { data: trackData, error: trackError } = await supabase
         .from("tracks")
-        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by")
+        .select("id, title, artist_name, description, cover_url, audio_url, audio_version, status, created_at, created_by, audio_mime_type, audio_file_size, duration_ms")
         .eq("status", "published")
         .order("created_at", { ascending: false });
 

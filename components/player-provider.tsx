@@ -1,13 +1,14 @@
 "use client";
 
 import {
-  createContext, useContext, useEffect, useLayoutEffect, useRef, useState,
+  createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
   useSyncExternalStore, type ReactNode, type RefObject,
 } from "react";
 import { useViewer } from "@/components/viewer-provider";
 import { usePlayback } from "@/components/use-playback";
 import { PlayerBar } from "@/components/player-bar";
 import { audioSrc, coverSrc } from "@/utils/media";
+import { progressiveAudio } from "@/utils/progressive-audio";
 import { createClient } from "@/utils/supabase/client";
 import { nextIndex, parseQueue, restoredQueue, sameTrack, type PlayMode, type QueueTrack } from "@/utils/queue";
 
@@ -53,7 +54,7 @@ function useController() {
       const rows: QueueTrack[] = [];
       for (let offset = 0; offset < saved.tracks.length; offset += 100) {
         const { data, error } = await createClient().from("tracks")
-          .select("id,title,artist_name,cover_url,audio_version,status")
+          .select("id,title,artist_name,cover_url,audio_version,status,audio_mime_type,audio_file_size,duration_ms")
           .in("id", saved.tracks.slice(offset, offset + 100).map(([id]) => id)).eq("status", "published");
         if (error || canceled || interacted.current) return;
         rows.push(...data);
@@ -120,11 +121,22 @@ function useController() {
     autoStart.current = false;
     resumeAt.current = position;
     el.pause();
+    if (process.env.NEXT_PUBLIC_TRACK_STORAGE === "oss" && current && source && play && !position) {
+      const cleanup = progressiveAudio(el, current, source, (time, resume) => {
+        resumeAt.current = time;
+        el.src = source;
+        if (resume) start(el);
+      });
+      if (cleanup) {
+        start(el);
+        return cleanup;
+      }
+    }
     if (source) el.src = source;
     else el.removeAttribute("src");
     el.load();
     if (source && play) start(el);
-  }, [source, generation, actor]);
+  }, [source, current, generation, actor]);
 
   useEffect(() => {
     if (audio.current) audio.current.volume = volume;
@@ -192,6 +204,9 @@ function useController() {
     setQueue({ ...queue, tracks: items });
   }
 
+  const mediaToggle = useEffectEvent(toggle);
+  const mediaSkip = useEffectEvent(skip);
+  const mediaSeek = useEffectEvent(seek);
   useEffect(() => {
     if (!("mediaSession" in navigator) || !current) return;
     const session = navigator.mediaSession;
@@ -201,12 +216,11 @@ function useController() {
         title: current.title, artist: current.artist_name, artwork: cover ? [{ src: cover }] : [],
       });
     }
-    session.playbackState = playing ? "playing" : "paused";
     const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
-      ["play", () => { if (audio.current?.paused) toggle(); }],
+      ["play", () => { if (audio.current?.paused) mediaToggle(); }],
       ["pause", () => audio.current?.pause()],
-      ["nexttrack", () => skip(1)], ["previoustrack", () => skip(-1)],
-      ["seekto", e => seek(e.seekTime ?? 0)],
+      ["nexttrack", () => mediaSkip(1)], ["previoustrack", () => mediaSkip(-1)],
+      ["seekto", e => mediaSeek(e.seekTime ?? 0)],
     ];
     for (const [name, handler] of actions) {
       try { session.setActionHandler(name, handler); } catch { /* Unsupported action. */ }
@@ -218,7 +232,13 @@ function useController() {
         try { session.setActionHandler(name, null); } catch {}
       }
     };
-  });
+  }, [current]);
+
+  useEffect(() => {
+    if ("mediaSession" in navigator && current) {
+      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    }
+  }, [current, playing]);
 
   const events = {
     onLoadedMetadata() {

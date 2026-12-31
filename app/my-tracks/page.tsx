@@ -40,6 +40,7 @@ export default function MyTracksPage() {
 }
 
 function ArtistLibrary() {
+  const viewer = useViewer();
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const [tracks, setTracks] = useState<TrackRecord[]>([]);
@@ -332,9 +333,9 @@ function ArtistLibrary() {
               <Link href="/upload" className="primary-link">
                 继续上传
               </Link>
-              <Link href="/" className="secondary-link">
-                返回首页
-              </Link>
+              {viewer && <Link href={"/artists/" + viewer.id} className="secondary-link">
+                我的主页
+              </Link>}
             </div>
           </section>
 

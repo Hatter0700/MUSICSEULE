@@ -2,7 +2,7 @@
 export function returnPath(value: string | null) {
   if (!value || value.length > 2048 || !/^\/(?!\/)/.test(value) || /[\\\x00-\x1f\x7f]/.test(value)) return null;
   const [path] = value.split(/[?#]/);
-  if (!/^\/(?:beta|upload|my-tracks|playlists|admin|tracks\/[1-9]\d*|artists\/[a-z0-9_-]+)?$/i.test(path)) return null;
+  if (!/^\/(?:beta|upload|my-tracks|playlists|following|admin|tracks\/[1-9]\d*|artists\/[a-z0-9_-]+)?$/i.test(path)) return null;
   const url = new URL(value, "https://local.invalid");
   const params = new URLSearchParams();
   if (path === "/") {

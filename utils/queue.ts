@@ -1,6 +1,7 @@
 import type { TrackRecord } from "@/utils/supabase/config";
 
-export type QueueTrack = Pick<TrackRecord, "id" | "title" | "artist_name" | "cover_url" | "audio_version" | "status">;
+export type QueueTrack = Pick<TrackRecord, "id" | "title" | "artist_name" | "cover_url" | "audio_version" | "status"
+  | "audio_file_size" | "audio_mime_type" | "duration_ms">;
 export const modeLabels = {
   sequence: "顺序播放",
   "repeat-all": "列表循环",

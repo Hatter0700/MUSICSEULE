@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, Radio, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, Radio, RotateCcw } from "lucide-react";
 import { DiscoveryWave } from "@/components/discovery-wave";
 import { TrackArtwork } from "@/components/track-artwork";
 import { TrackCard } from "@/components/track-card";
@@ -10,22 +10,39 @@ import { usePlayer } from "@/components/player-provider";
 import { useViewer } from "@/components/viewer-provider";
 import { useImpressions } from "@/components/use-impressions";
 import { createClient } from "@/utils/supabase/client";
-import type { TrackRecord, TrackRecommendationScoreRecord } from "@/utils/supabase/config";
+import { readCatalog, type Song } from "@/utils/catalog";
 import { coverSrc } from "@/utils/media";
 import { sameTrack } from "@/utils/queue";
 import { normalizeSearch, matchesTrack } from "@/utils/search";
 import { loginHref } from "@/utils/navigation";
-import { loadStats } from "@/utils/load-stats";
-import type { TrackStats } from "@/utils/track-stats";
 import {
   adjustWeights, explorationPositions, factors, modes, rankTracks, readWeights, tunings,
   type Tuning, type Weights,
 } from "@/utils/discovery";
 import styles from "./home-page.module.css";
 
-type Song = TrackRecord & { signals?: TrackRecommendationScoreRecord; stats?: TrackStats };
 const preference = "musicseule:tuning:v1";
 const customPreference = "musicseule:weights:v1";
+
+function ArtistMatches({ query }: { query: string }) {
+  const [results, setResults] = useState<{artist_id:string; name:string; city:string}[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (query.length > 100 || query.includes("*")) return;
+    const pattern = query.replace(/[\\_%]/g, "\\$&");
+    void createClient().from("artist_pages").select("artist_id,name,city")
+      .ilike("name","%" + pattern + "%").order("name").limit(8)
+      .then(({data}) => { if (active && data) setResults(data); });
+    return () => { active = false; };
+  }, [query]);
+  if (!results.length) return null;
+  return <section className={styles.artists} aria-label="匹配音乐人">
+    {results.map(item => <Link key={item.artist_id} className={styles.artistResult}
+      href={"/artists/" + item.artist_id}>
+      <span>音乐人</span>{item.name}{item.city && <span>{item.city}</span>}<ArrowRight size={16} />
+    </Link>)}
+  </section>;
+}
 
 function CustomWeights({ weights, change }: { weights: Weights; change: (next: Weights) => void }) {
   // Keep the ratios from the start of a gesture, including when the thumb reaches 100%.
@@ -70,8 +87,7 @@ function TuneControls({ mode, tune, weights, change }: {
       </div>
       <p aria-live="polite">{tunings[mode].hint}</p>
       {mode === "custom" && <CustomWeights weights={weights} change={change} />}
-      <details className={styles.formula}>
-        <summary><SlidersHorizontal size={15} />{mode === "custom" ? "探索位规则" : "排序规则"}</summary>
+      <section className={styles.formula} aria-label={mode === "custom" ? "探索位规则" : "排序规则"}>
         {mode !== "custom" && <ul>
           {factors.map((factor, i) => (
             <li key={factor}>
@@ -82,12 +98,14 @@ function TuneControls({ mode, tune, weights, change }: {
           ))}
         </ul>}
         <p>前 20 首尽量让同一音乐人最多出现两次。第 {explorationPositions.join("、")} 位优先留给曝光较少的作品。候选中曝光相同的作品每日轮换。</p>
-      </details>
+      </section>
     </div>
   );
 }
 
-export function HomePageClient({ initialKeyword, initialArtistId }: { initialKeyword: string; initialArtistId: string }) {
+export function HomePageClient({ initialKeyword, initialArtistId, initialCatalog }: {
+  initialKeyword: string; initialArtistId: string; initialCatalog?: Promise<Song[] | null>;
+}) {
   const viewer = useViewer();
   const player = usePlayer();
   const [tracks, setTracks] = useState<Song[]>([]);
@@ -105,18 +123,11 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
   useEffect(() => {
     let canceled = false;
     async function load() {
-      const client = createClient();
-      const { data, error } = await client.from("tracks")
-        .select("id,title,artist_name,description,cover_url,audio_url,audio_version,status,created_at,created_by")
-        .eq("status", "published").order("created_at", { ascending: false });
+      const initial = reload === 0 ? await initialCatalog : null;
       if (canceled) return;
-      if (error) throw error;
-      const published = (data as TrackRecord[]).filter(t => t.status === "published");
-      const result = await loadStats(client, published.map(t => t.id)).catch(() => null);
+      const songs = initial ?? await readCatalog(createClient());
       if (canceled) return;
-      setTracks(published.map(track => ({
-        ...track, signals: result?.signals.get(track.id), stats: result?.stats.get(track.id),
-      })));
+      setTracks(songs);
       setDay(Math.floor(Date.now() / 86400000));
       try {
         const saved = localStorage.getItem(preference);
@@ -130,7 +141,7 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
       if (!canceled) { setError(true); setLoading(false); }
     });
     return () => { canceled = true; };
-  }, [reload]);
+  }, [reload, initialCatalog]);
 
   const weights = custom ?? tunings[mode].weights;
   const ranking = mode === "custom" ? weights : mode;
@@ -184,6 +195,16 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
         </p>
       )}
 
+      {searching && <ArtistMatches key={artist || keyword} query={artist || keyword} />}
+      {loading && !searching && (
+        <div className={styles.radio} aria-hidden="true">
+          <div className={styles.feature}>
+            <div className={`skeleton ${styles.cover}`} />
+            <div className={styles.placeholder}><i className="skeleton" /><i className="skeleton" /></div>
+          </div>
+          <div className={styles.controls}><div className="skeleton" style={{ height: 258, borderRadius: 12 }} /></div>
+        </div>
+      )}
       {!loading && featured && (
         <section className={styles.radio} aria-label="精选与调频">
           <div className={styles.feature} data-impression={featured.id}>
@@ -236,7 +257,7 @@ export function HomePageClient({ initialKeyword, initialArtistId }: { initialKey
           </div>
         ) : !list.length ? (
           <div className={styles.empty}>
-            <h3>{searching ? "没有找到匹配作品" : "还没有已发布的作品"}</h3>
+            <h3>{searching ? "没有找到匹配的单曲" : "还没有已发布的作品"}</h3>
             {searching ? <Link className="btn btn-ghost" href="/">查看全部作品</Link>
               : <Link className="btn btn-primary" href={viewer ? "/upload" : loginHref("/upload")}>发布第一首作品</Link>}
           </div>

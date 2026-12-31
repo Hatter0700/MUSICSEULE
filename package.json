@@ -1,6 +1,6 @@
 {
   "name": "music-marketplace",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -14,7 +14,8 @@
     "media": "node --env-file-if-exists=.env.local scripts/migrate-media.mjs",
     "check:oss": "node --env-file-if-exists=.env.local scripts/check-oss.mjs",
     "check:supabase": "node --env-file=.env.local scripts/check-supabase.mjs",
-    "schema": "node scripts/schema.mjs"
+    "schema": "node scripts/schema.mjs",
+    "test:artists": "node tests/artist-browser.mjs"
   },
   "dependencies": {
     "@alicloud/credentials": "^2.4.8",
@@ -25,9 +26,9 @@
     "ali-oss": "^6.23.0",
     "lucide-react": "^1.96.0",
     "music-metadata": "^13.7.0",
-    "next": "16.2.3",
-    "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "next": "16.5.3",
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -37,7 +38,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.3",
+    "eslint-config-next": "16.5.3",
     "playwright-core": "^1.66.1",
     "tailwindcss": "^4",
     "typescript": "^5"

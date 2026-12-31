@@ -123,8 +123,9 @@ function createCroppedCover(file: File, imageSize: ImageSize, offset: Offset, zo
 }
 
 export function CoverCropper({ file, onCancel, onConfirm }: CoverCropperProps) {
-  const [objectUrl, setObjectUrl] = useState("");
-  const [imageSize, setImageSize] = useState<ImageSize | null>(null);
+  const [preview, setPreview] = useState<{ file: File; url: string; size: ImageSize } | null>(null);
+  const objectUrl = preview?.file === file ? preview.url : "";
+  const imageSize = preview?.file === file ? preview.size : null;
   const [offset, setOffset] = useState<Offset>({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [message, setMessage] = useState("");
@@ -135,14 +136,11 @@ export function CoverCropper({ file, onCancel, onConfirm }: CoverCropperProps) {
     const nextObjectUrl = URL.createObjectURL(file);
     const image = new Image();
 
-    setObjectUrl(nextObjectUrl);
-    setImageSize(null);
-    setOffset({ x: 0, y: 0 });
-    setZoom(1);
-    setMessage("");
-
     image.onload = () => {
-      setImageSize({ width: image.naturalWidth, height: image.naturalHeight });
+      setPreview({ file, url: nextObjectUrl, size: { width: image.naturalWidth, height: image.naturalHeight } });
+      setOffset({ x: 0, y: 0 });
+      setZoom(1);
+      setMessage("");
     };
 
     image.onerror = () => {
@@ -152,6 +150,8 @@ export function CoverCropper({ file, onCancel, onConfirm }: CoverCropperProps) {
     image.src = nextObjectUrl;
 
     return () => {
+      image.onload = null;
+      image.onerror = null;
       URL.revokeObjectURL(nextObjectUrl);
     };
   }, [file]);
@@ -264,7 +264,7 @@ export function CoverCropper({ file, onCancel, onConfirm }: CoverCropperProps) {
       {message && <p className="cropper-message">{message}</p>}
 
       <div className="cropper-actions">
-        <button type="button" onClick={handleConfirm} disabled={isProcessing} className="cropper-confirm">
+        <button type="button" onClick={handleConfirm} disabled={isProcessing || !imageSize} className="cropper-confirm">
           {isProcessing ? "处理中..." : "确认裁剪"}
         </button>
       </div>

@@ -122,6 +122,7 @@ test("PostgreSQL access rules, event ingestion and ranking", async t => {
     await denied(`insert into public.profiles(user_id,role) values ('${fan}','artist')`);
     await run(`insert into public.profiles(user_id) values ('${fan}')`);
     await denied("update public.profiles set role='artist'");
+    await denied(`insert into artist_pages(artist_id,name) values ('${fan}','Listener')`);
     await denied(asset(fan, `audio/${fan}/clip.mp3`));
     await as("authenticated", artist);
     await run("select public.enable_artist()");
@@ -248,6 +249,51 @@ test("PostgreSQL access rules, event ingestion and ranking", async t => {
     await run([batch,batch,batch].join(";"));
     await denied(batch);
   });
+  await t.test("artist publishes their own page, followers stay private and unpublishing clears a pick", async () => {
+    const picture = artist + "/avatar-" + fan + ".jpg";
+    await as("authenticated", fan);
+    await denied(`insert into artist_pages(artist_id,name) values ('${artist}','Other')`);
+    await as("authenticated", artist);
+    await denied(`insert into artist_pages(artist_id,name,avatar) values ('${artist}','Band','${picture}')`);
+    await run(`insert into storage.objects(bucket_id,name,owner_id,metadata)
+      values ('artist-images','${picture}','${artist}','{"size":99,"mimetype":"image/jpeg"}')`);
+    const images = "select count(*) from storage.objects where bucket_id='artist-images'";
+    await as("anon");
+    assert.equal(await value(images),0);
+    await as("authenticated", artist);
+    await run(`insert into artist_pages(artist_id,name,avatar,pinned_id,note)
+      values ('${artist}','Band','${picture}',1,'My pick')`);
+    await run("update artist_pages set city='杭州'");
+    await run("delete from storage.objects where bucket_id='artist-images'");
+    await as("anon");
+    assert.equal(await value(images),1);
+    assert.equal(await value("select city from artist_pages"),"杭州");
+    await denied("select * from followed_artists");
+    await denied("select * from artist_follows");
+    await as("authenticated",fan);
+    await run("update artist_pages set name='Other'; delete from artist_pages");
+    await run(`insert into artist_follows(listener_id,artist_id) values ('${fan}','${artist}')`);
+    assert.equal(await value("select name from followed_artists"),"Band");
+    await denied(`insert into artist_pages(artist_id,name,pinned_id) values ('${fan}','Other',1)`);
+    await as("authenticated",artist);
+    assert.equal(await value("select count(*) from artist_follows"),0);
+    await run("update tracks set status='draft'");
+    await denied("update artist_pages set pinned_id=1");
+    await as("authenticated",fan);
+    assert.equal(await value("select track_id from followed_artists"),null);
+    assert.equal(await value("select pinned_id is null and note='' from artist_pages"),true);
+    await run("delete from artist_follows");
+    await as("authenticated",artist);
+    await run("update tracks set status='published'; update artist_pages set pinned_id=1, note='again'");
+    await as("service_role");
+    await run("update tracks set status='blocked'");
+    assert.equal(await value("select pinned_id is null and note='' from artist_pages"),true);
+    await run("update tracks set status='draft'");
+    await as("authenticated",artist);
+    await run("delete from artist_pages; update tracks set status='published'");
+    await as("anon");
+    assert.equal(await value(images),0);
+  });
   await t.test("platform block, owner cannot undo and guest cannot see it", async () => {
     await as("service_role");
     await run("update tracks set status='blocked'");
@@ -265,6 +311,13 @@ test("PostgreSQL access rules, event ingestion and ranking", async t => {
     assert.equal(await value("select status from tracks"),"published");
     await as("service_role");
     await denied("select public.record_impressions('many',null,array_fill(1::bigint,array[41]),'home')");
+  });
+  await t.test("deleting a pick clears the note and preserves the artist page", async () => {
+    await as("authenticated",artist);
+    await run(`insert into artist_pages(artist_id,name,pinned_id,note) values ('${artist}','Band',1,'My pick')`);
+    await run("delete from tracks where id=1");
+    await as("anon");
+    assert.equal(await value("select pinned_id is null and note='' and name='Band' from artist_pages"), true);
   });
 });
 

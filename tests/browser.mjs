@@ -98,7 +98,12 @@ try {
   assert.deepEqual(slots, [4,9,14,19]);
   assert.ok(slots.every(position => initial[position-1] > 18));
   assert.match(await cards.nth(3).innerText(), /探索位/);
+  const rules = page.getByRole("region", { name: "排序规则" });
+  assert.equal(await rules.getByRole("listitem").count(), 5);
+  assert.ok(await rules.getByText(/曝光较少的作品/).isVisible());
+  assert.equal(await page.getByRole("region", { name: "精选与调频" }).locator("summary").count(), 0);
   await button(page,"新作").click();
+  assert.ok(await rules.getByText("55%").isVisible());
   assert.equal((await readOrder())[0],2);
   assert.match(await cards.first().innerText(), /近 7 天发布/);
   await page.reload();
@@ -108,6 +113,7 @@ try {
   const slider = name => editor.getByRole("slider",{name,exact:true});
   const percentages = () => editor.getByRole("slider").evaluateAll(nodes => nodes.map(n=>n.valueAsNumber));
   await button(page,"定制").click();
+  assert.ok(await page.getByRole("region", { name: "探索位规则" }).getByText(/曝光较少的作品/).isVisible());
   assert.deepEqual(await percentages(),[20,10,10,55,5]);
   await slider("评分质量").press("End");
   assert.deepEqual(await percentages(),[100,0,0,0,0]);
