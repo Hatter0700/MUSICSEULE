@@ -9,7 +9,10 @@ ECSRAMRoleCredentialsProvider.prototype.getCredentials = async () => ({
   accessKeyId:"fixture", accessKeySecret:"fixture", securityToken:"fixture",
 });
 OSS.prototype.head = async function (path) {
-  assert.equal(this.options.endpoint.hostname,"oss-cn-hongkong-internal.aliyuncs.com");
+  const external = process.env.OSS_AUTH_MODE === "ram";
+  assert.equal(this.options.endpoint.hostname, external ? "oss-cn-hongkong.aliyuncs.com" : "oss-cn-hongkong-internal.aliyuncs.com");
+  assert.equal(this.options.endpoint.protocol, "https:");
+  assert.equal(this.options.accessKeyId, external ? "external-fixture" : "fixture");
   return { res: { headers: {"content-length":path.endsWith(".wav") ? "16044" : "10",etag:'"123"'} } };
 };
 OSS.prototype.getStream = async function (path, { headers }) {

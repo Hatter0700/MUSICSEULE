@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PassThrough, Readable } from "node:stream";
-import { streamAsset } from "../utils/media-stream.ts";
+import { backupSource, streamAsset } from "../utils/media-stream.ts";
 import { identifyAsset } from "../utils/asset-file.ts";
 import { migrate } from "../scripts/migrate-media.mjs";
 
@@ -10,6 +10,27 @@ const head = async () => ({ res: { headers: {
   "content-length":"10", etag:'"test"', "content-type":"text/html", "x-oss-custom":"secret",
 } } });
 const request = (headers={}, init={}) => new Request("https://localhost/", {headers, ...init});
+
+test("backup reads require matching bytes, hide the signed URL and pin ranged reads to the ETag", async t => {
+  const url = "https://storage.invalid/file?token=local-only";
+  const client = backupSource(url,10,new AbortController().signal);
+  t.mock.method(globalThis, "fetch", async (target, options) => {
+    assert.equal(target,url);
+    assert.equal(options.redirect,"error");
+    assert.equal(options.cache,"no-store");
+    if (options.method === "HEAD") return new Response(null, { headers: {
+      "Content-Length":"10", ETag:'"version"', "Set-Cookie":"secret", Location:url,
+    }});
+    assert.deepEqual(options.headers, {"Accept-Encoding":"identity","If-Match":'"version"',Range:"bytes=2-5"});
+    return new Response("2345",{status:206,headers:{"Content-Length":"4","Content-Range":"bytes 2-5/10"}});
+  });
+  const res = await streamAsset(request({Range:"bytes=2-5",Cookie:"secret",Authorization:"secret"}),client,path);
+  assert.equal(res.status,206);
+  assert.equal(await res.text(),"2345");
+  assert.equal(res.headers.get("location"),null);
+  assert.equal(res.headers.get("set-cookie"),null);
+  await assert.rejects(streamAsset(request(),backupSource(url,9,new AbortController().signal),path),/metadata/);
+});
 
 test("bounded, open, suffix ranges and changed If-Range use the exact bytes requested", async () => {
   for (const [range, start, end, validator] of [

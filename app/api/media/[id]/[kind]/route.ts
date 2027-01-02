@@ -3,7 +3,7 @@ import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { TRACK_ASSETS_BUCKET } from "@/utils/supabase/config";
 import { ownedAssetPath } from "@/utils/track-assets";
 import { hongKongBucket } from "@/utils/oss";
-import { streamAsset } from "@/utils/media-stream";
+import { backupSource, streamAsset } from "@/utils/media-stream";
 import { seekIndex } from "@/utils/mp3-index";
 
 export const runtime = "nodejs";
@@ -35,6 +35,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!path) return missing();
   if (process.env.NEXT_PUBLIC_TRACK_STORAGE === "oss") {
     try {
+      if (process.env.MEDIA_READ_BACKUP === "1") {
+        // This temporary read path never changes the database storage mode or upload destination.
+        if (new URL(request.url).searchParams.has("index")) return missing();
+        const { data: asset } = await admin.from("oss_track_assets").select("bytes")
+          .eq("path", path).eq("owner_id", track.created_by).eq("retired", false).maybeSingle();
+        if (!asset || !Number.isSafeInteger(asset.bytes) || asset.bytes <= 0) return missing();
+        const { data } = await admin.storage.from(TRACK_ASSETS_BUCKET).createSignedUrl(path, 60);
+        if (!data || new URL(data.signedUrl).origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin) return missing();
+        return await streamAsset(request, backupSource(data.signedUrl, asset.bytes, request.signal), path);
+      }
       if (kind === "audio" && new URL(request.url).searchParams.has("index")) {
         if (track.status !== "published" || request.method !== "GET") return missing();
         const index = await seekIndex(await hongKongBucket(), path);

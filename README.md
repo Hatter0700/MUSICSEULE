@@ -98,7 +98,7 @@ MUSICSEULE 希望成为一个推动艺术交流、鼓励独立创作和连接小
 - Tailwind CSS 4
 - Supabase Auth
 - Supabase Database
-- Supabase Storage（默认）或阿里云中国香港 ECS 与私有 OSS
+- Supabase Storage（默认）或阿里云中国香港私有 OSS
 - Supabase Row Level Security
 
 ## 本地开发
@@ -116,8 +116,11 @@ npm ci
 | `SUPABASE_SERVICE_ROLE_KEY` | **必填，仅服务端**。用于签发私有资源链接、校验播放、记录曝光和后台操作 |
 | `ADMIN_USER_IDS` | 后台和内测验收需要，填 Supabase Auth 用户 UID，以逗号分隔。空值关闭后台，旧的邮箱名单不再授权 |
 | `TRUSTED_CLIENT_IP_HEADER` | 可选，只能填写受信反向代理会覆盖的单一客户端 IP 请求头，默认留空 |
-| `NEXT_PUBLIC_TRACK_STORAGE` | 默认 `supabase`。在香港 ECS 上按[切换流程](docs/v0.2.4.md)启用 `oss`，改动后重新构建 |
-| `OSS_BUCKET` | OSS 模式填中国香港私有桶名，实例 RAM 角色提供临时凭证 |
+| `NEXT_PUBLIC_TRACK_STORAGE` | 默认 `supabase`。按[切换流程](docs/v0.2.4.md)启用 `oss`，改动后重新构建 |
+| `OSS_BUCKET` | OSS 模式填中国香港私有桶名 |
+| `OSS_AUTH_MODE` | 默认 `ecs` 使用实例角色和内网端点。其他云主机用 `ram` 通过 HTTPS 公网端点访问，可能产生 OSS 外网流量费 |
+| `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | 仅在 `ram` 模式由服务端运行环境注入。使用仅获[指定对象路径权限](deploy/oss-policy.json)的专用 RAM 用户，禁止使用主账号、提交密钥或添加 `NEXT_PUBLIC_` 前缀 |
+| `MEDIA_READ_BACKUP` | 默认 `0`。仅在已核对迁移前私有副本后才临时设为 `1`，由服务端读取对应的 Supabase Storage 文件。不会切换上传目标。恢复 OSS 后设回 `0` 并重启服务 |
 | `SUPABASE_REGION_LABEL` | 构建前填写项目实际所在地区，显示在内测隐私说明中 |
 
 请勿提交 `.env.local`，也不要给服务端密钥添加 `NEXT_PUBLIC_` 前缀。更换公开变量后重新构建。

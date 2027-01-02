@@ -1,5 +1,41 @@
 import { Readable, addAbortSignal } from "node:stream";
-import type OSS from "ali-oss";
+import type { ReadableStream as NodeWebStream } from "node:stream/web";
+
+type MediaSource = {
+  head(key: string): Promise<{ res: { headers: object } }>;
+  getStream(key: string, options: { headers: Record<string, string> }): Promise<{
+    stream?: Readable;
+    res: { status: number; headers: object };
+  }>;
+};
+
+// A server-only, explicit recovery mode for verified pre-migration objects.
+// Never redirect the browser or forward any browser credentials to Storage.
+export function backupSource(url: string, bytes: number, signal: AbortSignal): MediaSource {
+  const options = { redirect: "error", cache: "no-store", signal } as const;
+  return {
+    async head() {
+      const response = await fetch(url, { ...options, method: "HEAD", headers: { "Accept-Encoding": "identity" } });
+      if (response.status !== 200 || !response.headers.get("etag") || Number(response.headers.get("content-length")) !== bytes) {
+        throw new Error("Unverified backup metadata");
+      }
+      return { res: { headers: response.headers } };
+    },
+    async getStream(_key, { headers }) {
+      const response = await fetch(url, {
+        ...options, headers: {
+          "Accept-Encoding": "identity", "If-Match": headers["If-Match"],
+          ...(headers.Range ? { Range: headers.Range } : {}),
+        },
+      });
+      if (!response.body) throw new Error("No backup data");
+      return {
+        stream: Readable.fromWeb(response.body as NodeWebStream<Uint8Array>),
+        res: { status: response.status, headers: response.headers },
+      };
+    },
+  };
+}
 
 function byteRange(header: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
@@ -15,7 +51,7 @@ const types: Record<string,string> = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
 };
 
-export async function streamAsset(request: Pick<Request, "headers" | "method" | "signal">, client: Pick<OSS, "head" | "getStream">, key: string) {
+export async function streamAsset(request: Pick<Request, "headers" | "method" | "signal">, client: MediaSource, key: string) {
   const mime = types[key.split(".").at(-1)!.toLowerCase()];
   const audio = key.startsWith("audio/");
   const headers = new Headers({
@@ -60,12 +96,12 @@ export async function streamAsset(request: Pick<Request, "headers" | "method" | 
   const { stream, res } = await client.getStream(key, { headers: upstream });
   const returned = new Headers(res.headers as HeadersInit);
   const status = range ? 206 : 200;
-  if (res.status !== status || returned.get("content-length") !== headers.get("content-length")
+  if (!stream || res.status !== status || returned.get("content-length") !== headers.get("content-length")
     || returned.get("content-range") !== headers.get("content-range")) {
     stream?.destroy();
     throw new Error("Unexpected OSS response");
   }
-  const body = Readable.toWeb(addAbortSignal(request.signal, stream as Readable), {
+  const body = Readable.toWeb(addAbortSignal(request.signal, stream), {
     strategy: { highWaterMark: 1 },
   }) as ReadableStream<Uint8Array>;
   return new Response(body, { status, headers });

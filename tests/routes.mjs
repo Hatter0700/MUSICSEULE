@@ -7,6 +7,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const oss = process.argv.includes("--oss");
+const external = oss && process.argv.includes("--external");
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const session = "22222222-2222-4222-8222-222222222222";
@@ -65,6 +66,8 @@ const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev"
   windowsHide: true, stdio: "inherit",
   env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:" + fixture.address().port,
     NEXT_PUBLIC_TRACK_STORAGE: oss ? "oss" : "supabase", OSS_BUCKET: "musicseule-test",
+    OSS_AUTH_MODE: external ? "ram" : "ecs",
+    OSS_ACCESS_KEY_ID: external ? "external-fixture" : "", OSS_ACCESS_KEY_SECRET: external ? "test-secret" : "",
     ...(oss && { NODE_OPTIONS: '--require="' + fileURLToPath(new URL("./oss-fixture.cjs", import.meta.url)).replaceAll("\\","/") + '"' }),
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "fixture-public", SUPABASE_SERVICE_ROLE_KEY: "fixture-private",
     ADMIN_USER_IDS: owner, ADMIN_EMAILS: "legacy@example.com", TRUSTED_CLIENT_IP_HEADER: "", NEXT_TELEMETRY_DISABLED: "1" },

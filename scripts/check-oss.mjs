@@ -15,9 +15,9 @@ try {
     } finally {
       await bucket.delete(key);
     }
-    console.log("PASS", folder, "private endpoint upload, ranged read, delete");
+    console.log("PASS", folder, "private object upload, ranged read, delete");
   }
 } catch (error) {
-  console.error("OSS probe failed. Check ECS role, region, bucket and probe cleanup.", error?.status ?? "");
+  console.error("OSS probe failed. Check credentials, region, bucket and probe cleanup.", error?.status ?? "");
   process.exitCode = 1;
 }
